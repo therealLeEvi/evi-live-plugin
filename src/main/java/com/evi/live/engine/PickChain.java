@@ -1,9 +1,8 @@
 package com.evi.live.engine;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
+import static com.evi.live.Texts.text;
+import lombok.*;
+import java.util.*;
 import java.util.function.Consumer;
 
 /**
@@ -36,9 +35,9 @@ public final class PickChain {
   private PickChain() {}
 
   /** FORECAST_MAY_DROP_CANDIDATES: the forecast is shown but removes nothing (calibration found it inverted). */
-  public static final boolean FORECAST_MAY_DROP_CANDIDATES = false;
+  static final boolean FORECAST_MAY_DROP_CANDIDATES = false;
   /** UNFAVORABLE_FORECAST_CONFIDENCE: what "meaningfully unfavourable" would need, were dropping allowed. */
-  public static final double UNFAVORABLE_FORECAST_CONFIDENCE = 55;
+  static final double UNFAVORABLE_FORECAST_CONFIDENCE = 55;
 
   /** A tier's ranking against the current blocklist. Returns the candidate itself -- never a future. */
   public interface Rank {
@@ -46,21 +45,14 @@ public final class PickChain {
   }
 
   /** What the forecast hook hands back: the direction and confidence, and the sentence the caller built for it. */
+  @RequiredArgsConstructor
   public static final class Forecast {
-    public final Object detail;
-    public final int dir;
-    public final double confidence;
+    final Object detail;
+    final int dir;
+    final double confidence;
     /** The fill-outlook sentence for this forecast (null for none). */
-    public final String outlookSentence;
-    public final Object outlook;
-
-    public Forecast(Object detail, int dir, double confidence, String outlookSentence, Object outlook) {
-      this.detail = detail;
-      this.dir = dir;
-      this.confidence = confidence;
-      this.outlookSentence = outlookSentence;
-      this.outlook = outlook;
-    }
+    final String outlookSentence;
+    final Object outlook;
   }
 
   public interface ForecastHook {
@@ -68,14 +60,10 @@ public final class PickChain {
   }
 
   /** A cushion or correlation answer: blocked or not, and a note. */
-  public static final class Check {
+  @RequiredArgsConstructor
+  static final class Check {
     public final boolean blocked;
     public final String note;
-
-    public Check(boolean blocked, String note) {
-      this.blocked = blocked;
-      this.note = note;
-    }
   }
 
   public interface CheckHook {
@@ -86,34 +74,9 @@ public final class PickChain {
     SellSupport.Result supportFor(Pick candidate);
   }
 
-  /**
-   * The bridge's sell-support hook FAILS OPEN: server.mjs's supportForSuggestion wraps the reading and the judgement in
-   * {@code try { ... } catch { return null; }}, so one bad series means "no reading" and the candidate goes on, never a failed
-   * poll. {@link #pick} itself propagates a hook's exception, exactly as pickWithForecast does, so the catch belongs to
-   * whoever wires the hook: wrap the reading-and-judge part ({@link SellSupport#reading} then {@link SellSupport#judge}) in
-   * this. The crash check runs OUTSIDE that try in the bridge and must stay outside it here.
-   *
-   * <p>WHAT IT ABSORBS, pinned by TierIntentTest.aBrokenSupportReadingFailsOpen: every {@link Exception} -- whatever
-   * the reading can throw (an ArithmeticException from a GP figure past a long, a NullPointerException from a missing
-   * field, a parse error), and a checked exception that reached it undeclared, since the JS {@code catch} has no notion
-   * of a type and absorbs anything a reading throws. What it PROPAGATES: an {@link Error} (an AssertionError, a stack
-   * overflow, running out of memory) is a fault in the JVM or a test, never "no reading", and swallowing it would turn a
-   * broken build green. The hook's answer otherwise passes through untouched: the same Result, or null.
-   */
-  public static SupportHook failOpen(SupportHook hook) {
-    if (hook == null) return null;
-    return candidate -> {
-      try {
-        return hook.supportFor(candidate);
-      } catch (Exception e) {
-        return null;
-      }
-    };
-  }
-
   /** One candidate held back for a stated reason: the whole pick (sell support), or an item and why (correlation). */
-  public static final class Blocked {
-    public final Pick pick;
+  static final class Blocked {
+    final Pick pick;
     public final int itemId;
     public final String reason;
 
@@ -131,25 +94,25 @@ public final class PickChain {
   }
 
   /** The chain's inputs. Only {@link #rank} and {@link #blocklist} are required; every hook is off when null. */
-  public static final class Options {
-    public Rank rank;
-    public ForecastHook forecastFor;
+  static final class Options {
+    Rank rank;
+    ForecastHook forecastFor;
     /** 'warn' or 'skip'. */
-    public String policy;
+    String policy;
     /** The forecast horizon; null or empty switches the forecast off. */
-    public String horizon;
-    public CheckHook cushionFor;
-    public boolean requireCushion;
-    public CheckHook correlationFor;
-    public SupportHook supportFor;
-    public Set<Integer> blocklist;
-    public int maxAttempts = 3;
-    public Consumer<List<Blocked>> onBlocked;
-    public Consumer<Pick> onDemoted;
+    String horizon;
+    CheckHook cushionFor;
+    boolean requireCushion;
+    CheckHook correlationFor;
+    SupportHook supportFor;
+    Set<Integer> blocklist;
+    int maxAttempts = 3;
+    Consumer<List<Blocked>> onBlocked;
+    Consumer<Pick> onDemoted;
   }
 
   /** decideForecast: 'keep' or 'retry'. Always 'keep' while {@link #FORECAST_MAY_DROP_CANDIDATES} is false. */
-  public static String decideForecast(Forecast forecast, String policy) {
+  static String decideForecast(Forecast forecast, String policy) {
     if (forecast == null) return "keep";
     if (!FORECAST_MAY_DROP_CANDIDATES) return "keep";
     if ("skip".equals(policy) && forecast.dir == -1 && forecast.confidence >= UNFAVORABLE_FORECAST_CONFIDENCE) return "retry";
@@ -157,14 +120,14 @@ public final class PickChain {
   }
 
   /** forecastPolicyNote: the plain statement that "skip" is inactive, so a setting never silently does nothing. */
-  public static String forecastPolicyNote(String policy) {
+  static String forecastPolicyNote(String policy) {
     return "skip".equals(policy) && !FORECAST_MAY_DROP_CANDIDATES
-      ? "Note: \"skip on an unfavourable forecast\" is currently inactive. Measured against 90 days of price history, this forecast's direction calls were wrong more often than chance, and skipping on them threw away better trades than it avoided -- so the forecast is shown but no longer removes a candidate."
+      ? text("note-skip-on")
       : null;
   }
 
   /** pickWithForecast: the first candidate that passes every check, the best demoted one, or null. */
-  public static Pick pick(Options o) {
+  static Pick pick(Options o) {
     Set<Integer> blocklist = o.blocklist;
     List<Blocked> blocked = new ArrayList<>();
     List<Pick> demoted = new ArrayList<>();
@@ -208,7 +171,7 @@ public final class PickChain {
       }
       // Last: the one check that costs a fetch in the bridge.
       if (o.supportFor != null) {
-        SellSupport.Result support = o.supportFor.supportFor(candidate);
+        var support = o.supportFor.supportFor(candidate);
         if (support != null && support.blocked) {
           candidate.reasoning = joinTrim(support.warning, candidate.reasoning);
           candidate.sellSupport = support.detail;

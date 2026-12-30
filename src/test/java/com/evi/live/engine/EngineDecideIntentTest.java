@@ -50,7 +50,7 @@ public final class EngineDecideIntentTest {
     ok(prefs("{\"spread\":0}").spread == 1 && prefs("{\"spread\":-4}").spread == 1, "a spread under 1 is clamped to 1");
     ok(prefs("{\"spread\":3}").spread == 3, "a spread in range is kept");
     ok(prefs("{\"spread\":2.5}").spread == 5 && prefs("{\"spread\":\"3\"}").spread == 5 && prefs("{}").spread == 5, "a spread that is not a safe whole number is the default 5");
-    ok(new Engine.Prefs("any", null, 50, false).spread == 10 && new Engine.Prefs("any", null, Double.NaN, false).spread == 5,
+    ok(new Engine.Prefs("any", null, 50, false, false, false).spread == 10 && new Engine.Prefs("any", null, Double.NaN, false, false, false).spread == 5,
       "the clamp holds whoever builds the preferences, not only the JSON reader");
     ok(Engine.Prefs.DEFAULT.spread == 5 && "any".equals(Engine.Prefs.DEFAULT.focus) && Engine.Prefs.DEFAULT.blocked.isEmpty() && !Engine.Prefs.DEFAULT.captureCap,
       "the defaults are readPreferences' own");
@@ -62,6 +62,14 @@ public final class EngineDecideIntentTest {
     ok(prefs("{\"gearHalfTax\":true}").gearHalfTax && !prefs("{\"gearHalfTax\":\"true\"}").gearHalfTax && !prefs("{\"gearHalfTax\":1}").gearHalfTax
         && !prefs("{}").gearHalfTax && !Engine.Prefs.DEFAULT.gearHalfTax,
       "gearHalfTax only when it is literally true, and off by default");
+    ok(prefs("{\"biggerShare40\":true}").biggerShare40 && !prefs("{\"biggerShare40\":\"true\"}").biggerShare40 && !prefs("{\"biggerShare40\":1}").biggerShare40
+        && !prefs("{\"biggerShare40\":0.4}").biggerShare40 && !prefs("{}").biggerShare40 && !Engine.Prefs.DEFAULT.biggerShare40
+        && !new Engine.Prefs("any", null, 5, false, true, false).biggerShare40 && !prefs("{\"gearHalfTax\":true}").biggerShare40
+        && !prefs("{\"biggerShare40\":true}").gearHalfTax,
+      "biggerShare40 only when it is literally true, off by default, and not confused with its neighbour");
+    ok(Policy.BIGGER_POSITIONS_WINDOW_SHARE == 0.10 && Policy.BIGGER_POSITIONS_WIDE_SHARE == 0.40 && Policy.biggerWindowShare(false) == 0.10
+        && Policy.biggerWindowShare(true) == 0.40 && Policy.BIGGER_POSITIONS_MIN_VOLUME_IN_WINDOW == 24,
+      "the window share: 10%, and 40% only with the switch (values pinned, as bridge/server.mjs)");
     ok(Gates.GEAR_PRICE == 50000000L && Gates.GEAR_NO_HISTORY_MULTIPLE == 0.5
         && Gates.noHistoryMultipleFor(50000000, true, 1) == 0.5 && Gates.noHistoryMultipleFor(49999999, true, 1) == 1
         && Gates.noHistoryMultipleFor(300000000, false, 1) == 1 && Gates.noHistoryMultipleFor(Double.NaN, true, 1) == 1,

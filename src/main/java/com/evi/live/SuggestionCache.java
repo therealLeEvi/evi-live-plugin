@@ -1,7 +1,6 @@
 package com.evi.live;
 
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 import javax.inject.Singleton;
 
 /** Holds the most recently fetched suggestion in memory. Written by the poller, read by the hotkey handler.
@@ -21,5 +20,5 @@ class SuggestionCache {
   private volatile Assist assist;
   void onAssist(Assist a) { assist = a; }
   void assisted(Suggestion s, String field, long value) { Assist a = assist; if (a != null) { try { a.filled(s, field, value); } catch (RuntimeException ignored) { } } }
-  void setExtras(List<Suggestion> list) { extras = list == null ? Collections.emptyList() : Collections.unmodifiableList(new java.util.ArrayList<>(list)); }
+  void setExtras(List<Suggestion> list) { extras = list == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(list)); }
 }

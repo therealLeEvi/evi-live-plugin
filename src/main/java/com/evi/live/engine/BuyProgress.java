@@ -1,9 +1,9 @@
 package com.evi.live.engine;
 
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
 import com.evi.live.journal.Offer;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * "This buy has been open a while and here is how far it has got." (bridge/buyProgress.mjs {@code buyProgressAdvice}).
@@ -20,30 +20,22 @@ public final class BuyProgress {
   private BuyProgress() {}
 
   /** An in-progress BUY offer: {itemId, name, total, filled, firstSeen}; NaN/null for what the caller did not have. */
-  public static final class BuyOffer {
+  @RequiredArgsConstructor
+  static final class BuyOffer {
     public final Integer itemId;
     public final String name;
-    public final double total;
-    public final double filled;
+    public final double total, filled;
     public final Double firstSeen;
-
-    public BuyOffer(Integer itemId, String name, double total, double filled, Double firstSeen) {
-      this.itemId = itemId;
-      this.name = name;
-      this.total = total;
-      this.filled = filled;
-      this.firstSeen = firstSeen;
-    }
   }
 
   /** since(): "45m", "6h", "6.5h", "14h" -- short enough for the card's figures row. */
   static String since(double ms) {
-    double mins = JsValues.jsRound(ms / 60000);
-    if (mins < 90) return JsValues.text(mins) + "m";
+    double mins = jsRound(ms / 60000);
+    if (mins < 90) return text(mins) + "m";
     double h = mins / 60;
     // A whole number of hours reads as "6h", not "6.0h": the decimal implies a precision this does not have.
-    if (Math.abs(h - JsValues.jsRound(h)) < 0.05) return JsValues.text(JsValues.jsRound(h)) + "h";
-    return (h < 10 ? JsValues.toFixed(h, 1) : JsValues.text(JsValues.jsRound(h))) + "h";
+    if (Math.abs(h - jsRound(h)) < 0.05) return text(jsRound(h)) + "h";
+    return (h < 10 ? toFixed(h, 1) : text(jsRound(h))) + "h";
   }
 
   /**
@@ -55,24 +47,24 @@ public final class BuyProgress {
    */
   static List<AdviceNote> buyProgressAdvice(List<BuyOffer> offers, Double targetDurationMinutes, Set<Integer> alreadyFlagged, double now, double max) {
     List<AdviceNote> out = new ArrayList<>();
-    if (targetDurationMinutes == null || !JsValues.isFinite(targetDurationMinutes) || targetDurationMinutes <= 0) return out;
+    if (targetDurationMinutes == null || !isFinite(targetDurationMinutes) || targetDurationMinutes <= 0) return out;
     List<Double> order = new ArrayList<>();
     for (BuyOffer o : offers) {
-      if (o == null || o.itemId == null || o.firstSeen == null || !JsValues.isFinite(o.firstSeen)) continue;
-      double total = JsValues.isFinite(o.total) ? o.total : 0;
-      double filled = JsValues.isFinite(o.filled) ? o.filled : 0;
+      if (o == null || o.itemId == null || o.firstSeen == null || !isFinite(o.firstSeen)) continue;
+      double total = isFinite(o.total) ? o.total : 0;
+      double filled = isFinite(o.filled) ? o.filled : 0;
       if (!(total > 0) || filled >= total) continue; // complete: nothing to say
       if (alreadyFlagged != null && alreadyFlagged.contains(o.itemId)) continue; // slotFill is already speaking about it
       double openMs = now - o.firstSeen;
       if (!(openMs > targetDurationMinutes * 60000)) continue;
       String name = o.name != null && !o.name.isEmpty() ? o.name : "item " + o.itemId;
-      AdviceNote n = new AdviceNote(o.itemId);
+      var n = new AdviceNote(o.itemId);
       n.name = name;
       // 'caution' rather than 'warn': nothing has gone wrong, and the player may be content to wait.
       n.level = "caution";
       n.label = filled == 0 ? "No fills yet" : "Part filled";
-      n.figures = JsValues.gp(filled) + "/" + JsValues.gp(total) + " · open " + since(openMs);
-      n.openMinutes = JsValues.jsRound(openMs / 60000);
+      n.figures = gp(filled) + "/" + gp(total) + " · open " + since(openMs);
+      n.openMinutes = jsRound(openMs / 60000);
       n.filled = filled;
       n.total = total;
       n.message = "Your pace is " + since(targetDurationMinutes * 60000) + ". "
@@ -97,7 +89,7 @@ public final class BuyProgress {
    * buyProgressAdvice for ONE account (server.mjs): its live buys, against the pace the player set (null: none -- nothing is
    * said), skipping the items slotFill already flags, with the default cap.
    */
-  public static List<AdviceNote> forAccount(AccountView view, Double targetDurationMinutes, Set<Integer> alreadyFlagged, double now) {
+  static List<AdviceNote> forAccount(AccountView view, Double targetDurationMinutes, Set<Integer> alreadyFlagged, double now) {
     List<BuyOffer> offers = new ArrayList<>();
     for (Offer o : view.liveBuys) offers.add(new BuyOffer(o.itemId, o.name, o.total, o.filled, o.firstSeen == null ? null : (double) o.firstSeen));
     return buyProgressAdvice(offers, targetDurationMinutes, alreadyFlagged, now);

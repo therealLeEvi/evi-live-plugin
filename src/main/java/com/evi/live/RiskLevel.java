@@ -1,5 +1,7 @@
 package com.evi.live;
 
+import static com.evi.live.Texts.text;
+
 /**
  * The player's one trading choice since 6 Oct 2026: how many losing trades they accept. Sent to the
  * bridge as ?risk=low|medium|high on GET /api/suggestion. LOW (the default) is left off the query
@@ -34,9 +36,7 @@ public enum RiskLevel {
   /** RuneLite's config UI renders enum dropdowns using toString(), so this is the visible label: the bare
    *  name, with no odds (7 Oct 2026). Stored values are the constant NAMES, so changing these labels never
    *  touches what a player saved. */
-  @Override public String toString() {
-    return label();
-  }
+  @Override public String toString() { return label(); }
 
   /** The bare name, for the sidebar's three buttons. */
   String label() {
@@ -59,13 +59,11 @@ public enum RiskLevel {
 
   /** Added to High's line when "Max share of cash per trade" is "No limit" (the maintainer's decision 8b, 6 Oct 2026):
    *  High follows the player's own cap and no hidden second one, so with no cap set the line says so plainly. */
-  static final String NO_LIMIT_AT_HIGH = "No trade-size limit (your setting): one High trade can use most of your stack.";
+  static final String NO_LIMIT_AT_HIGH = text("no-limit-at-high");
 
   /** The line under the buttons, given the player's "Max share of cash per trade" (null: not known yet). Only the
    *  one combination that removes every size limit -- High with "No limit" -- adds anything, and only words. */
-  String aim(MaxTradeShare share) {
-    return this == HIGH && share == MaxTradeShare.OFF ? aim() + " " + NO_LIMIT_AT_HIGH : aim();
-  }
+  String aim(MaxTradeShare share) { return this == HIGH && share == MaxTradeShare.OFF ? aim() + " " + NO_LIMIT_AT_HIGH : aim(); }
 
   /** The exact ?risk= value the bridge expects. */
   String param() { return name().toLowerCase(); }

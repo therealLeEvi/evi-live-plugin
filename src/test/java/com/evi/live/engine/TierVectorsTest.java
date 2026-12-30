@@ -216,7 +216,7 @@ public final class TierVectorsTest {
             JsonObject o = x.getAsJsonObject();
             FifoMatcher.OpenPosition p = new FifoMatcher.OpenPosition(str(o.get("account")), (int) exactLong(o.get("itemId")), str(o.get("item")),
               str(o.get("buyId")), longOr0(o.get("remaining")), longOr0(o.get("remaining")), EngineJson.longOrNull(o.get("firstSeen")),
-              num(o.get("unitCost")), false);
+              num(o.get("unitCost")), false, null, null);
             positions.add(p);
             source.put(p, x);
           }
@@ -422,7 +422,7 @@ public final class TierVectorsTest {
       List<SellSupport.Point> series = s.isJsonPrimitive() ? null : EngineJson.points(s); // "fail": the fetch threw
       SellSupport.Detail d = SellSupport.reading(series, EngineJson.buckets(c.get("archived")), cand.itemId, cand.buyPrice, num(c.get("now")));
       return EngineJson.result(SellSupport.judge(d, cand, num(c.get("minProfit")), bool(c.get("minProfitChosen")), bool(c.get("requireMarginOverTax")),
-        LevelSettings.forRequest(null)));
+        LevelSettings.forRequest(null), false));
     } catch (IOException e) {
       throw new IllegalStateException(e);
     }

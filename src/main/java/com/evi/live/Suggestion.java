@@ -1,5 +1,7 @@
 package com.evi.live;
 
+import java.util.List;
+
 /**
  * Mirrors the JSON shape of both the "suggestion" and "openItemPrice" fields returned by GET
  * /api/suggestion (see SuggestionCache and OpenItemPriceCache respectively). Gson-populated; field
@@ -30,13 +32,31 @@ package com.evi.live;
  */
 class Suggestion {
   int itemId;
-  String name;
-  String action;
+  String name, action;
   int quantity;
-  long buyPrice;
-  long sellPrice;
-  String source;
-  String reasoning;
+  long buyPrice, sellPrice;
+  /**
+   * The patient bid (engine/Stretch, 2 Dec 2026): on a buy the stretched-price warning speaks about, the item's usual
+   * price, sent BESIDE the quote. buyPrice stays the market quote every check judged. Null on every other suggestion and
+   * from an engine that does not know it, in which case the card is exactly what it was.
+   */
+  static class PatientBid {
+    long price, quickPrice, abovePct;
+    String message, caution;
+  }
+  PatientBid patientBid;
+  /** Plugin-side only, never sent by the engine: the player pressed "Buy now ... instead" for this item. */
+  transient boolean buyNow;
+
+  /** A buy with a usable bid below its quote: the card can lead with either price. */
+  boolean hasPatientBid() { return "buy".equals(action) && patientBid != null && patientBid.price > 0 && patientBid.price < buyPrice; }
+
+  /** The card leads with the bid (board C, the maintainer's choice) unless the player chose to buy now. */
+  boolean bidLeads() { return hasPatientBid() && !buyNow; }
+
+  /** The buy price the card shows, the offer-box hint names and the hotkey types: the bid when it leads, else the quote. */
+  long cardBuyPrice() { return bidLeads() ? patientBid.price : buyPrice; }
+  String source, reasoning;
   boolean persisted;
   String buyId;
   /** The bridge's handle for this exact shown suggestion, sent back by the "I took this one" button
@@ -52,8 +72,7 @@ class Suggestion {
   // null, never estimated. breakEvenPrice: the lowest sell price per unit that doesn't lose GP
   // after GE tax. lossIfSoldNow: set only when selling at sellPrice right now would lose GP, the
   // total GP lost. Shown as a warning; a losing sell is never hidden or blocked.
-  Long breakEvenPrice;
-  Long lossIfSoldNow;
+  Long breakEvenPrice, lossIfSoldNow;
   /** What the whole trade is worth after tax, computed by the bridge so the panel does not have to
    *  know the Grand Exchange's tax rules to print the headline figure. Null from an older bridge. */
   Long expectedProfit;
@@ -66,9 +85,8 @@ class Suggestion {
    *  figure the bridge had already computed. */
   static class Verdict {
     /** "clear", "caution" or "warn". Anything else is treated as caution rather than trusted. */
-    String level;
-    String label;
-    java.util.List<Check> checks;
+    String level, label;
+    List<Check> checks;
   }
 
   static class Check {
@@ -77,7 +95,5 @@ class Suggestion {
     String text;
   }
 
-  boolean sellsAtLoss() {
-    return "sell".equals(action) && lossIfSoldNow != null && lossIfSoldNow > 0;
-  }
+  boolean sellsAtLoss() { return "sell".equals(action) && lossIfSoldNow != null && lossIfSoldNow > 0; }
 }

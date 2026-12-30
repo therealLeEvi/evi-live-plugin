@@ -1,14 +1,11 @@
 package com.evi.live.engine;
 
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
 import com.evi.live.journal.Js;
 import com.evi.live.market.HourBucket;
 import com.google.gson.JsonObject;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * The opt-in price-pattern reading behind the "Exit risk" sentence (bridge/suggestions.mjs {@code forecastFromSeries},
@@ -32,31 +29,19 @@ public final class Forecasts {
   /** The one horizon the plugin forecasts for (the measured table's). */
   public static final String SIX_HOURS = "6h";
   /** How many of the newest usable points the six-hour reading looks at: the last n=18, and the n before them. */
-  public static final int SIX_HOUR_POINTS = 36;
+  static final int SIX_HOUR_POINTS = 36;
 
   /** A forecastFromSeries answer. {@code shortSeries}: under 8 usable points, the bare "Uncertain" answer. */
-  public static final class Reading {
+  @RequiredArgsConstructor
+  static final class Reading {
     public final String label;
     public final double dir, confidence, move, volatility, deviation, imbalance, noise, threshold;
-    public final boolean shortSeries;
+    final boolean shortSeries;
 
-    Reading(String label, double dir, double confidence, double move, double volatility, double deviation, double imbalance, double noise,
-            double threshold, boolean shortSeries) {
-      this.label = label;
-      this.dir = dir;
-      this.confidence = confidence;
-      this.move = move;
-      this.volatility = volatility;
-      this.deviation = deviation;
-      this.imbalance = imbalance;
-      this.noise = noise;
-      this.threshold = threshold;
-      this.shortSeries = shortSeries;
-    }
 
     /** The object the bridge attaches as {@code candidate.forecast}, in its key order. */
-    public JsonObject json() {
-      JsonObject o = new JsonObject();
+    JsonObject json() {
+      var o = new JsonObject();
       o.addProperty("label", label);
       o.addProperty("dir", dir);
       o.addProperty("confidence", confidence);
@@ -74,20 +59,18 @@ public final class Forecasts {
   /** midpointPoint: the mid of both sides when both are positive, else whichever is, else none (null). */
   static Double midpoint(SellSupport.Point x) {
     double hi = num(x.avgHighPrice), lo = num(x.avgLowPrice);
-    if (JsValues.isFinite(hi) && hi > 0 && JsValues.isFinite(lo) && lo > 0) return (hi + lo) / 2;
-    if (JsValues.isFinite(hi) && hi > 0) return hi;
-    if (JsValues.isFinite(lo) && lo > 0) return lo;
+    if (isFinite(hi) && hi > 0 && isFinite(lo) && lo > 0) return (hi + lo) / 2;
+    if (isFinite(hi) && hi > 0) return hi;
+    if (isFinite(lo) && lo > 0) return lo;
     return null;
   }
 
   /** {@code Number(v)}: a null field is Number(null), 0. */
-  private static double num(Double v) {
-    return v == null ? 0 : v;
-  }
+  private static double num(Double v) { return v == null ? 0 : v; }
 
   static double linSlope(List<Double> vals) {
     List<Double> a = new ArrayList<>();
-    for (Double v : vals) if (v != null && JsValues.isFinite(v)) a.add(v);
+    for (Double v : vals) if (v != null && isFinite(v)) a.add(v);
     if (a.size() < 3) return 0;
     int n = a.size();
     double mx = (n - 1) / 2.0, sum = 0;
@@ -100,9 +83,7 @@ public final class Forecasts {
     return den != 0 ? num / den : 0;
   }
 
-  static double ret(double a, double b) {
-    return JsValues.isFinite(a) && a > 0 && JsValues.isFinite(b) ? b / a - 1 : 0;
-  }
+  static double ret(double a, double b) { return isFinite(a) && a > 0 && isFinite(b) ? b / a - 1 : 0; }
 
   static double volOf(List<Double> vals) {
     List<Double> rs = new ArrayList<>();
@@ -123,14 +104,10 @@ public final class Forecasts {
     return e <= s ? new ArrayList<>() : new ArrayList<>(arr.subList(s, e));
   }
 
-  private static double clamp(double x, double a, double b) {
-    return Math.max(a, Math.min(b, x));
-  }
+  private static double clamp(double x, double a, double b) { return Math.max(a, Math.min(b, x)); }
 
   /** {@code x.highPriceVolume || 0}: null, NaN and 0 are 0. */
-  private static double orZero(Double v) {
-    return v == null || Double.isNaN(v) ? 0 : v;
-  }
+  private static double orZero(Double v) { return v == null || Double.isNaN(v) ? 0 : v; }
 
   /**
    * forecastFromSeries(series, horizon). {@code series}: hourly points for the 6h horizon (any order; points with no usable
@@ -162,7 +139,7 @@ public final class Forecasts {
     if (Math.abs(deviation) > .025) signal += -0.08 * deviation;
     double noise = Math.max(.002, volatility * Math.sqrt(Math.max(1, recent.size() / 4.0)));
     double strength = Math.abs(signal) / noise;
-    double confidence = JsValues.jsRound(clamp(42 + strength * 22, 42, 88));
+    double confidence = jsRound(clamp(42 + strength * 22, 42, 88));
     if (clean.size() < 20) confidence = Math.min(confidence, 60);
     double threshold = Math.max(.0025, noise * .35);
     String label = "Stable";
@@ -183,19 +160,14 @@ public final class Forecasts {
   // ------------------------------------------------------------------------------------------- the fill outlook
 
   /** One row of the measured table. */
+  @RequiredArgsConstructor
   static final class Rate {
     final double buy, sell;
     final int samples;
-
-    Rate(double buy, double sell, int samples) {
-      this.buy = buy;
-      this.sell = sell;
-      this.samples = samples;
-    }
   }
 
   /** FILL_OUTLOOK_MEASURED (fillOutlook.mjs, measured 2026-09-18): the six-hour setting only. */
-  public static final String MEASURED_HORIZON = "6h";
+  static final String MEASURED_HORIZON = "6h";
   static final int HORIZON_HOURS = 6;
   static final Rate BASELINE = new Rate(0.850, 0.833, 65006);
   static final Map<String, Rate> FILL_OUTLOOK_MEASURED;
@@ -209,35 +181,27 @@ public final class Forecasts {
     FILL_OUTLOOK_MEASURED = Collections.unmodifiableMap(m);
   }
 
-  public static final double MIN_INTERESTING_GAP = 0.05;
-  public static final int MIN_LABEL_SAMPLES = 1000;
+  static final double MIN_INTERESTING_GAP = 0.05;
+  static final int MIN_LABEL_SAMPLES = 1000;
 
   /** fillOutlook's answer. */
-  public static final class Outlook {
-    public final double buy, sell, buyGap, sellGap;
-    public final String worst;
-    public final int samples;
-    public final boolean notable;
+  @RequiredArgsConstructor
+  static final class Outlook {
+    final double buy, sell, buyGap, sellGap;
+    final String worst;
+    final int samples;
+    final boolean notable;
 
-    Outlook(double buy, double sell, double buyGap, double sellGap, String worst, int samples, boolean notable) {
-      this.buy = buy;
-      this.sell = sell;
-      this.buyGap = buyGap;
-      this.sellGap = sellGap;
-      this.worst = worst;
-      this.samples = samples;
-      this.notable = notable;
-    }
 
     /** The object the bridge attaches as {@code candidate.fillOutlook}, in its key order. */
-    public JsonObject json() {
-      JsonObject o = new JsonObject();
+    JsonObject json() {
+      var o = new JsonObject();
       o.addProperty("buy", buy);
       o.addProperty("sell", sell);
       o.addProperty("buyGap", buyGap);
       o.addProperty("sellGap", sellGap);
       o.addProperty("worst", worst);
-      JsonObject base = new JsonObject();
+      var base = new JsonObject();
       base.addProperty("buy", BASELINE.buy);
       base.addProperty("sell", BASELINE.sell);
       o.add("baseline", base);
@@ -249,7 +213,7 @@ public final class Forecasts {
   }
 
   /** fillOutlook(forecast, FILL_OUTLOOK_MEASURED, horizon): null for any other horizon, an unmeasured label, or too few samples. */
-  public static Outlook fillOutlook(Reading forecast, String horizon) {
+  static Outlook fillOutlook(Reading forecast, String horizon) {
     if (forecast == null) return null;
     if (!MEASURED_HORIZON.equals(horizon)) return null;
     Rate entry = FILL_OUTLOOK_MEASURED.get(forecast.label);
@@ -259,14 +223,12 @@ public final class Forecasts {
     return new Outlook(entry.buy, entry.sell, buyGap, sellGap, worst, entry.samples, Math.max(Math.abs(buyGap), Math.abs(sellGap)) >= MIN_INTERESTING_GAP);
   }
 
-  private static String pct(double v) {
-    return Js.numberToString(JsValues.jsRound(v * 100));
-  }
+  private static String pct(double v) { return Js.numberToString(jsRound(v * 100)); }
 
   /** fillOutlookSentence: one plain sentence, or null when nothing is worth saying. Never names the direction. */
-  public static String fillOutlookSentence(Outlook o) {
+  static String fillOutlookSentence(Outlook o) {
     if (o == null || !o.notable) return null;
-    String hours = String.valueOf(HORIZON_HOURS), samples = JsValues.localeUs(o.samples);
+    String hours = String.valueOf(HORIZON_HOURS), samples = localeUs(o.samples);
     if ("sell".equals(o.worst) && o.sellGap < 0)
       return "Exit risk: items whose recent price pattern looks like this sold within " + hours + " hours only " + pct(o.sell) + "% of the time (against "
         + pct(o.buy) + "% for the buy side), across " + samples + " past offers in your price archive. The risk here is being left holding it rather than"
@@ -301,7 +263,7 @@ public final class Forecasts {
    */
   public static final class Index {
     private final Map<Integer, List<SellSupport.Point>> byItem;
-    public final long newestTs;
+    final long newestTs;
     public final int hours;
 
     private Index(Map<Integer, List<SellSupport.Point>> byItem, long newestTs, int hours) {
@@ -318,7 +280,7 @@ public final class Forecasts {
       Map<Integer, ArrayDeque<SellSupport.Point>> keep = new HashMap<>();
       for (HourBucket b : hours) {
         for (int i = 0; i < b.size(); i++) {
-          SellSupport.Point p = new SellSupport.Point(b.ts, side(b.avgHigh(i)), (double) b.highVolume(i), side(b.avgLow(i)), (double) b.lowVolume(i));
+          var p = new SellSupport.Point(b.ts, side(b.avgHigh(i)), (double) b.highVolume(i), side(b.avgLow(i)), (double) b.lowVolume(i));
           if (midpoint(p) == null) continue;
           ArrayDeque<SellSupport.Point> q = keep.computeIfAbsent(b.id(i), k -> new ArrayDeque<>());
           q.addLast(p);
@@ -326,7 +288,7 @@ public final class Forecasts {
         }
       }
       Map<Integer, List<SellSupport.Point>> out = new HashMap<>();
-      for (Map.Entry<Integer, ArrayDeque<SellSupport.Point>> e : keep.entrySet()) out.put(e.getKey(), Collections.unmodifiableList(new ArrayList<>(e.getValue())));
+      for (var e : keep.entrySet()) out.put(e.getKey(), Collections.unmodifiableList(new ArrayList<>(e.getValue())));
       return new Index(out, newestTs, hours.size());
     }
 
@@ -337,7 +299,5 @@ public final class Forecasts {
     }
   }
 
-  private static Double side(long v) {
-    return v == HourBucket.NONE ? null : (double) v;
-  }
+  private static Double side(long v) { return v == HourBucket.NONE ? null : (double) v; }
 }

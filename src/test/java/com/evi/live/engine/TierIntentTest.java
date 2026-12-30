@@ -113,12 +113,12 @@ public final class TierIntentTest {
   // 28 Sept / 30 Sept: a loss always speaks, an unknown worth always speaks, a trivial gain steps aside under the minimum.
   static void aLossAlwaysSpeaksATrivialGainStepsAside() {
     LatestPrices l = latest("{\"561\":{\"high\":214,\"low\":200}}");
-    Pick loss = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, "Nature rune", "a1-1", 220);
+    Pick loss = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, "Nature rune", "a1-1", 220, null);
     check(loss.lossIfSoldNow == 10000 && loss.netIfSoldNow == -10000 && loss.breakEvenPrice == 225 - 1, "bought at 220: a 10,000 loss, break-even 224");
     check(HoldingTiers.holdingPreempts(loss, 1_000_000_000), "a loss speaks whatever the minimum");
-    Pick unknown = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, null, null, Double.NaN);
+    Pick unknown = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, null, null, Double.NaN, null);
     check(unknown.netIfSoldNow == null && HoldingTiers.holdingPreempts(unknown, 1_000_000_000) && "item 561".equals(unknown.name), "an unknown cost speaks, named by id");
-    Pick gain = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, "Nature rune", null, 205);
+    Pick gain = HoldingTiers.computeHoldingSuggestion(l, 561, 1000, "Nature rune", null, 205, null);
     check(gain.netIfSoldNow == 5000 && !HoldingTiers.holdingPreempts(gain, 50000) && HoldingTiers.holdingPreempts(gain, 5000), "+5,000 steps aside under 50,000, not under 5,000");
     check(HoldingTiers.holdingPreempts(gain, 0) && HoldingTiers.holdingPreempts(gain, Double.NaN), "no minimum: it speaks");
     check(!HoldingTiers.comparableAsHistoryPick(gain, "both") && HoldingTiers.comparableAsHistoryPick(buy(561, 200, 214), "both"),
@@ -128,9 +128,9 @@ public final class TierIntentTest {
   // 6 Oct: a poll naming no account speaks for nobody; another account's stock is never this one's.
   static void holdingsAreScopedToTheAccount() {
     List<FifoMatcher.OpenPosition> positions = Arrays.asList(
-      new FifoMatcher.OpenPosition("acct-b", 565, "Blood rune", "b1-1", 2000, 2000, 1000L, 430, false),
-      new FifoMatcher.OpenPosition("acct-a", 561, "Nature rune", "a1-2", 1000, 1000, 3000L, 220, false),
-      new FifoMatcher.OpenPosition("acct-a", 4151, "Abyssal whip", "a1-1", 1, 1, 2000L, 1500000, false));
+      new FifoMatcher.OpenPosition("acct-b", 565, "Blood rune", "b1-1", 2000, 2000, 1000L, 430, false, null, null),
+      new FifoMatcher.OpenPosition("acct-a", 561, "Nature rune", "a1-2", 1000, 1000, 3000L, 220, false, null, null),
+      new FifoMatcher.OpenPosition("acct-a", 4151, "Abyssal whip", "a1-1", 1, 1, 2000L, 1500000, false, null, null));
     check(HoldingTiers.pickPersistentOpenPosition(positions, null, null, null) == null && HoldingTiers.pickPersistentOpenPosition(positions, "", null, null) == null,
       "no account: nothing");
     check(idOf(HoldingTiers.pickPersistentOpenPosition(positions, "acct-a", null, null)) == 4151, "acct-a's OLDEST position, never acct-b's older one");
@@ -191,11 +191,11 @@ public final class TierIntentTest {
   static void theTaxBarAtSupportIsTheTiersOwn() {
     SellSupport.Detail d = new SellSupport.Detail(1000.0, 12, 207.0, 3.0, true, 207.0, 1.0); // a 3 gp edge against a 4 gp tax
     Pick personal = buy(561, 200, 214);
-    check(!SellSupport.judge(d, personal, 0, false, true, LevelSettings.LOW).blocked, "0.75x clears the personal tier's 0.5x bar");
+    check(!SellSupport.judge(d, personal, 0, false, true, LevelSettings.LOW, false).blocked, "0.75x clears the personal tier's 0.5x bar");
     Pick market = new Pick(561, "Nature rune", "buy", 100, 200, 214, "market");
-    check(SellSupport.judge(d, market, 0, false, true, LevelSettings.LOW).blocked, "but not the 1x bar of a tier with no track record");
-    check(!SellSupport.judge(d, market, 0, false, false, LevelSettings.LOW).blocked, "and \"no minimum at all\" switches the bar off");
-    SellSupport.Result r = SellSupport.judge(d, personal, 1000, true, true, LevelSettings.LOW);
+    check(SellSupport.judge(d, market, 0, false, true, LevelSettings.LOW, false).blocked, "but not the 1x bar of a tier with no track record");
+    check(!SellSupport.judge(d, market, 0, false, false, LevelSettings.LOW, false).blocked, "and \"no minimum at all\" switches the bar off");
+    SellSupport.Result r = SellSupport.judge(d, personal, 1000, true, true, LevelSettings.LOW, false);
     check(!r.blocked && r.warning.startsWith("Warning: below your 1,000 gp minimum") && Boolean.TRUE.equals(r.detail.belowMinimumAtSupportedPrice)
       && d.belowMinimumAtSupportedPrice == null, "300 at support under a 1,000 minimum: a warning, on a COPY of the reading");
   }
@@ -219,7 +219,7 @@ public final class TierIntentTest {
         "Math.round keeps minus zero, and toLocaleString prints it");
       check("3".equals(JsValues.gp(2.5)) && "-2".equals(JsValues.gp(-2.5)) && "1,152,921,504,606,847,000".equals(JsValues.localeUs(0x1p60)), "half-up, and 2^60 as ICU prints it");
       check("0".equals(JsValues.text(-0.0)) && "0.30000000000000004".equals(JsValues.text(0.1 + 0.2)), "a template prints -0 as 0");
-      Pick fractional = HoldingTiers.computeHoldingSuggestion(latest("{\"561\":{\"high\":214,\"low\":200}}"), 561, 3, "Nature rune", null, 650.0 / 3);
+      Pick fractional = HoldingTiers.computeHoldingSuggestion(latest("{\"561\":{\"high\":214,\"low\":200}}"), 561, 3, "Nature rune", null, 650.0 / 3, null);
       check(fractional.reasoning.contains("bought at 216.667 gp") && fractional.lossIfSoldNow == 20, "a fractional cost basis, as the bridge words it");
     } finally {
       Locale.setDefault(before);
@@ -229,7 +229,7 @@ public final class TierIntentTest {
   // The maintainer's 7 Oct fix (made in JS first): a net that rounds to zero is ZERO -- not minus zero, not a loss -- and the
   // card reads "+0", never "+-0". Pinned on the holding AND on a minus zero handed to the verdict from anywhere else.
   static void theVerdictSaysWhatTheBridgeSays() {
-    Pick p = HoldingTiers.computeHoldingSuggestion(latest("{\"561\":{\"high\":214,\"low\":200}}"), 561, 1, "Nature rune", null, 210.2);
+    Pick p = HoldingTiers.computeHoldingSuggestion(latest("{\"561\":{\"high\":214,\"low\":200}}"), 561, 1, "Nature rune", null, 210.2, null);
     check(p.netIfSoldNow == 0 && 1 / p.netIfSoldNow > 0 && p.lossIfSoldNow == null, "a 0.2 gp loss rounds to plain 0, and no loss is claimed");
     Verdict.Result v = Verdict.suggestionVerdict(p);
     check("Above break-even".equals(v.label) && "+0 gp over what you paid".equals(v.checks.get(0).text), "and the card reads +0: " + v.checks.get(0).text);
@@ -262,7 +262,7 @@ public final class TierIntentTest {
     check(SellSupport.reading(one, eleven, 561, 200, now) != null, "a series with a point in it is usable, and the archive merges over it");
     // (8) the below-minimum warning groups its buyer count as the plain support note always has.
     SellSupport.Detail d = new SellSupport.Detail(12000.0, 12, 214.0, 10.0, true, 214.0, 1.0);
-    SellSupport.Result r = SellSupport.judge(d, new Pick(561, "Nature rune", "buy", 2000, 200, 240, "personal"), 50000, true, true, LevelSettings.forRequest("low"));
+    SellSupport.Result r = SellSupport.judge(d, new Pick(561, "Nature rune", "buy", 2000, 200, 240, "personal"), 50000, true, true, LevelSettings.forRequest("low"), false);
     check(r != null && !r.blocked && r.warning.contains("over the last 12 hours 12,000 buyers paid an average of 214 gp"), "grouped: " + (r == null ? null : r.warning));
     // (8) under "Bigger positions" the history tier names the WINDOW share that bound, not the per-hour ladder.
     double t = 1791374400000.0;
@@ -296,15 +296,15 @@ public final class TierIntentTest {
     // takes -0.5 to minus zero, so the rounded total is 0 and the holding takes the rounded branch -- "would net about +0 gp",
     // no loss claimed, never "a LOSS of about 0 gp". One more tenth and it rounds to a whole gp, and is the loss it is.
     LatestPrices nat = latest("{\"561\":{\"high\":214,\"low\":200}}");
-    Pick subGp = HoldingTiers.computeHoldingSuggestion(nat, 561, 1, "Nature rune", null, 210.5);
+    Pick subGp = HoldingTiers.computeHoldingSuggestion(nat, 561, 1, "Nature rune", null, 210.5, null);
     check(subGp.reasoning.startsWith("You're holding 1 Nature rune bought at 210.5 gp -- selling near 214 gp now would net about +0 gp.")
       && !subGp.reasoning.contains("LOSS") && subGp.lossIfSoldNow == null && subGp.netIfSoldNow == 0 && 1 / subGp.netIfSoldNow > 0,
       "a 0.5 gp loss rounds to the +0 branch: " + subGp.reasoning);
     check(!HoldingTiers.holdingPreempts(subGp, 500) && HoldingTiers.holdingPreempts(subGp, 0), "a trivial net steps aside under 500, as before");
-    Pick wholeGp = HoldingTiers.computeHoldingSuggestion(nat, 561, 1, "Nature rune", null, 210.6);
+    Pick wholeGp = HoldingTiers.computeHoldingSuggestion(nat, 561, 1, "Nature rune", null, 210.6, null);
     check(wholeGp.reasoning.startsWith("WARNING: you're holding 1 Nature rune bought at 210.6 gp") && wholeGp.reasoning.contains("LOSS of about 1 gp")
       && wholeGp.lossIfSoldNow == 1 && HoldingTiers.holdingPreempts(wholeGp, 500), "-0.6 rounds to a 1 gp loss, which always speaks");
-    Pick evenHold = HoldingTiers.computeHoldingSuggestion(nat, 561, 3, "Nature rune", null, 210);
+    Pick evenHold = HoldingTiers.computeHoldingSuggestion(nat, 561, 3, "Nature rune", null, 210, null);
     check(evenHold.reasoning.startsWith("You're holding 3 Nature rune bought at 210 gp") && evenHold.lossIfSoldNow == null && evenHold.netIfSoldNow == 0,
       "exactly break-even is not a loss");
 
@@ -318,7 +318,7 @@ public final class TierIntentTest {
     check(Long.valueOf(9).equals(Prices.withCostBasis(natPrice, 213, 3).lossIfSoldNow), "a whole-gp loss is still the loss it is");
     for (double[] c : new double[][]{{210.2, 1}, {210.1, 5}, {212.5, 1}, {210.6, 1}, {213, 3}, {209.5, 2}, {215.25, 4}}) {
       Long prompt = Prices.withCostBasis(natPrice, c[0], c[1]).lossIfSoldNow;
-      Long sidebar = HoldingTiers.computeHoldingSuggestion(nat, 561, (long) c[1], "Nature rune", null, c[0]).lossIfSoldNow;
+      Long sidebar = HoldingTiers.computeHoldingSuggestion(nat, 561, (long) c[1], "Nature rune", null, c[0], null).lossIfSoldNow;
       check(java.util.Objects.equals(prompt, sidebar), "the prompt and the sidebar agree at " + c[0] + " x " + c[1] + ": " + prompt + " vs " + sidebar);
     }
 
@@ -340,9 +340,9 @@ public final class TierIntentTest {
     // Sell support: a supported total EQUAL to the minimum draws no below-minimum warning; one gp more minimum does.
     SellSupport.Detail d = new SellSupport.Detail(1200.0, 12, 214.0, 10.0, true, 214.0, 1.0);
     Pick c = new Pick(561, "Nature rune", "buy", 50, 200, 214, "market");
-    SellSupport.Result ok = SellSupport.judge(d, c, 500, true, true, LevelSettings.LOW);
+    SellSupport.Result ok = SellSupport.judge(d, c, 500, true, true, LevelSettings.LOW, false);
     check(ok != null && !ok.blocked && ok.warning == null && ok.detail.belowMinimumAtSupportedPrice == null, "500 at support meets a 500 minimum");
-    SellSupport.Result short1 = SellSupport.judge(d, c, 501, true, true, LevelSettings.LOW);
+    SellSupport.Result short1 = SellSupport.judge(d, c, 501, true, true, LevelSettings.LOW, false);
     check(short1 != null && short1.warning != null && short1.warning.startsWith("Warning: below your 501 gp minimum"), "and falls short of 501");
   }
 
@@ -364,11 +364,11 @@ public final class TierIntentTest {
     PickChain.Options wrapped = new PickChain.Options();
     wrapped.blocklist = new LinkedHashSet<>();
     wrapped.rank = raw.rank;
-    wrapped.supportFor = PickChain.failOpen(broken);
+    wrapped.supportFor = PortedOnly.failOpen(broken);
     Pick got = PickChain.pick(wrapped);
     check(got != null && got.itemId == 561 && got.sellSupport == null && got.demoted == null && "Ranked.".equals(got.reasoning),
       "wrapped, a reading that throws is no reading: the candidate goes on unlabelled");
-    check(PickChain.failOpen(null) == null, "no hook stays no hook");
+    check(PortedOnly.failOpen(null) == null, "no hook stays no hook");
 
     // P32: WHICH throws it absorbs, as a direct contract. supportForSuggestion's `catch { return null; }` takes anything the
     // reading throws, so every Exception is "no reading" -- the ones the Java reading can really raise (Js.round's
@@ -390,7 +390,7 @@ public final class TierIntentTest {
       SellSupport.Result r = null;
       boolean escaped = false;
       try {
-        r = PickChain.failOpen(throwing).supportFor(cand);
+        r = PortedOnly.failOpen(throwing).supportFor(cand);
       } catch (Throwable t) {
         escaped = true;
       }
@@ -401,7 +401,7 @@ public final class TierIntentTest {
     for (Error e : errors) {
       Throwable thrown = null;
       try {
-        PickChain.failOpen(c -> { throw e; }).supportFor(cand);
+        PortedOnly.failOpen(c -> { throw e; }).supportFor(cand);
       } catch (Throwable t) {
         thrown = t;
       }
@@ -409,8 +409,8 @@ public final class TierIntentTest {
     }
     // ...and when the hook answers, the answer passes through untouched: the same Result, or no reading.
     SellSupport.Result answer = new SellSupport.Result(true, "Set aside.", null);
-    check(PickChain.failOpen(c -> answer).supportFor(cand) == answer, "a hook's answer passes through as the same object");
-    check(PickChain.failOpen(c -> null).supportFor(cand) == null, "a hook's null passes through as no reading");
+    check(PortedOnly.failOpen(c -> answer).supportFor(cand) == answer, "a hook's answer passes through as the same object");
+    check(PortedOnly.failOpen(c -> null).supportFor(cand) == null, "a hook's null passes through as no reading");
   }
 
   @SuppressWarnings("unchecked")

@@ -2,12 +2,7 @@ package com.evi.live;
 
 import com.evi.live.journal.PluginFolder;
 import java.awt.event.KeyEvent;
-import net.runelite.client.config.Config;
-import net.runelite.client.config.ConfigGroup;
-import net.runelite.client.config.ConfigItem;
-import net.runelite.client.config.ConfigSection;
-import net.runelite.client.config.Keybind;
-import net.runelite.client.config.ModifierlessKeybind;
+import net.runelite.client.config.*;
 
 // Every description below is the hover tooltip in RuneLite's settings panel, so each is kept to one
 // short plain sentence -- a player reported the old ones, some over 700 characters, as unreadable.
@@ -93,9 +88,7 @@ public interface EviLiveConfig extends Config {
     position = 10,
     hidden = !RiskLevel.SHOWN
   )
-  default RiskLevel riskLevelV2() {
-    return RiskLevel.LOW;
-  }
+  default RiskLevel riskLevelV2() { return RiskLevel.LOW; }
 
   @ConfigItem(
     keyName = "minProfitTier",
@@ -104,9 +97,7 @@ public interface EviLiveConfig extends Config {
     section = tradeSection,
     position = 11
   )
-  default MinProfitTier minProfitThreshold() {
-    return MinProfitTier.AUTO;
-  }
+  default MinProfitTier minProfitThreshold() { return MinProfitTier.AUTO; }
 
   @ConfigItem(
     keyName = "tradePace",
@@ -115,9 +106,7 @@ public interface EviLiveConfig extends Config {
     section = tradeSection,
     position = 12
   )
-  default TradePace tradePace() {
-    return TradePace.NONE;
-  }
+  default TradePace tradePace() { return TradePace.NONE; }
 
   // RETIRED 6 Oct 2026, replaced by riskLevelV2 above. Kept as a hidden item under the same keyName
   // and return type so a stored LOW/MEDIUM/HIGH is still a valid value for the config loader (the
@@ -130,9 +119,7 @@ public interface EviLiveConfig extends Config {
     position = 18,
     hidden = true
   )
-  default RiskLevel riskLevel() {
-    return RiskLevel.LOW;
-  }
+  default RiskLevel riskLevel() { return RiskLevel.LOW; }
 
   @ConfigItem(
     keyName = "maxTradeShare",
@@ -141,9 +128,7 @@ public interface EviLiveConfig extends Config {
     section = tradeSection,
     position = 13
   )
-  default MaxTradeShare maxTradeShare() {
-    return MaxTradeShare.QUARTER;
-  }
+  default MaxTradeShare maxTradeShare() { return MaxTradeShare.QUARTER; }
 
   // 4.0.0: "Same as scanner" is gone (there is no scanner), and the default is All items -- an unset focus means any item
   // (the maintainer's decision, 8 Oct 2026). keyName and return type unchanged, so a stored Gear or Bulk is kept. A stored SAME_AS_SCANNER no longer
@@ -159,9 +144,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 32
   )
-  default SuggestionFocus suggestionFocus() {
-    return SuggestionFocus.ALL_ITEMS;
-  }
+  default SuggestionFocus suggestionFocus() { return SuggestionFocus.ALL_ITEMS; }
 
   // New keyName, default ONE, so nothing changes for anyone who does not go looking for it. A large
   // cash stack is the only reason this exists: at 89m the market tier's median suggestion commits
@@ -170,13 +153,11 @@ public interface EviLiveConfig extends Config {
   @ConfigItem(
     keyName = "maxPositions",
     name = "Suggestions at once",
-    description = "For a large cash stack. Each extra pick uses only the cash the earlier ones left.",
+    description = "More than one suggestion at a time. Each extra pick uses only the cash the earlier ones left.",
     section = advancedSection,
     position = 33
   )
-  default MaxPositions maxPositions() {
-    return MaxPositions.ONE;
-  }
+  default MaxPositions maxPositions() { return MaxPositions.ONE; }
 
   // New keyName, default CAREFUL, so nothing changes for anyone who does not choose it. Measured
   // before it was offered: see PositionSizing and the project notes of 28 Sept 2026.
@@ -187,21 +168,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 31
   )
-  default PositionSizing positionSizing() {
-    return PositionSizing.CAREFUL;
-  }
-
-  @ConfigItem(
-    keyName = "tradeDuration",
-    name = "Target trade duration",
-    description = "Replaced by Trade pace. Kept so nothing you chose is lost; it no longer has any effect.",
-    section = tradeSection,
-    position = 19,
-    hidden = true
-  )
-  default TradeDuration tradeDuration() {
-    return TradeDuration.NONE;
-  }
+  default PositionSizing positionSizing() { return PositionSizing.CAREFUL; }
 
   // --------------------------------------------------- Where suggestions come from
 
@@ -212,9 +179,7 @@ public interface EviLiveConfig extends Config {
     section = tradeSection,
     position = 14
   )
-  default SuggestionSource suggestionSource() {
-    return SuggestionSource.HISTORY_FIRST;
-  }
+  default SuggestionSource suggestionSource() { return SuggestionSource.HISTORY_FIRST; }
 
   // ON by default, under a NEW keyName (6 Oct 2026). Off, a fresh install has no history of its own
   // and so got no buy suggestion at all, in every hour measured (the redesign's replay). Why a new
@@ -235,9 +200,7 @@ public interface EviLiveConfig extends Config {
     position = 48,
     hidden = true
   )
-  default boolean includeMarketWide() {
-    return true;
-  }
+  default boolean includeMarketWide() { return true; }
 
   // RETIRED 6 Oct 2026, replaced by includeMarketWide above. Hidden under the same keyName and type
   // so a stored value still loads. NOTHING reads it -- not the query, not the no-suggestion message.
@@ -249,26 +212,7 @@ public interface EviLiveConfig extends Config {
     position = 49,
     hidden = true
   )
-  default boolean includeMarketSuggestions() {
-    return true;
-  }
-
-  // RETIRED 6 Oct 2026: the Starter profile is gone from the panel and is no longer sent, whatever
-  // is stored (see suggestionQuery). It allowed untaxed items only, which on market-wide picks meant
-  // sub-50 gp bulk and nothing else. Kept as a hidden item under the same keyName and return type
-  // so a stored "STARTER" is still a valid value for the config loader -- the project's rule for
-  // config changes -- and so nothing a player chose is lost. Nothing reads it.
-  @ConfigItem(
-    keyName = "tradingProfile",
-    name = "Trading profile",
-    description = "Removed. Kept so nothing you chose is lost; it no longer has any effect.",
-    section = advancedSection,
-    position = 50,
-    hidden = true
-  )
-  default TradingProfile tradingProfile() {
-    return TradingProfile.STANDARD;
-  }
+  default boolean includeMarketSuggestions() { return true; }
 
   @ConfigItem(
     keyName = "suggestIdleInventory",
@@ -277,9 +221,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 34
   )
-  default boolean suggestIdleInventory() {
-    return false;
-  }
+  default boolean suggestIdleInventory() { return false; }
 
   @ConfigItem(
     keyName = "itemBlocklist",
@@ -288,9 +230,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 35
   )
-  default String itemBlocklist() {
-    return "";
-  }
+  default String itemBlocklist() { return ""; }
 
   // ------------------------------------------------------------------ Safety checks
 
@@ -309,9 +249,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 36
   )
-  default ForecastHorizon exitRiskCheck() {
-    return ForecastHorizon.OFF;
-  }
+  default ForecastHorizon exitRiskCheck() { return ForecastHorizon.OFF; }
 
   // Off by default, under a NEW keyName. It originally shipped on by default under keyName
   // "marginSafetyCushion", and RuneLite writes every default into the stored profile the first time
@@ -333,9 +271,7 @@ public interface EviLiveConfig extends Config {
     // orphaned; see cushionOn() in EviLivePlugin.
     hidden = true
   )
-  default boolean marginSafetyCushion() {
-    return false;
-  }
+  default boolean marginSafetyCushion() { return false; }
 
   // Off by default, deliberately. EVI already computes BETTER abort advice than the alternatives --
   // the relist advice names the BREAK-EVEN, which the plugin's own offerDriftHint cannot -- and then only
@@ -351,9 +287,7 @@ public interface EviLiveConfig extends Config {
     section = advancedSection,
     position = 38
   )
-  default boolean notifyAdvice() {
-    return false;
-  }
+  default boolean notifyAdvice() { return false; }
 
   // Hidden, not removed: it currently has no effect. "Skip" used to drop a candidate on an
   // unfavourable forecast, but the forecast was measured to be wrong more often than right, so
@@ -369,9 +303,7 @@ public interface EviLiveConfig extends Config {
     position = 51,
     hidden = true
   )
-  default ForecastPolicy forecastPolicy() {
-    return ForecastPolicy.WARN;
-  }
+  default ForecastPolicy forecastPolicy() { return ForecastPolicy.WARN; }
 
   // ----------------------------------------------------------- Display and controls
 
@@ -382,9 +314,7 @@ public interface EviLiveConfig extends Config {
     section = displaySection,
     position = 41
   )
-  default boolean showSuggestionHint() {
-    return true;
-  }
+  default boolean showSuggestionHint() { return true; }
 
   @ConfigItem(
     keyName = "suggestionKeybind",
@@ -393,9 +323,20 @@ public interface EviLiveConfig extends Config {
     section = displaySection,
     position = 42
   )
-  default Keybind suggestionKeybind() {
-    return new ModifierlessKeybind(KeyEvent.VK_F8, 0);
-  }
+  default Keybind suggestionKeybind() { return new ModifierlessKeybind(KeyEvent.VK_F8, 0); }
+
+  // The price graph's five-minute bars (22 Nov 2026, the maintainer: on by default, only while logged in, 24 hours kept).
+  // Display only: the engine never reads these prices. It is NETWORK TRAFFIC (one more all-items request every five minutes),
+  // so the description says so in full and the README lists it; MarketIntentTest pins both. ASCII only.
+  @ConfigItem(
+    keyName = "fiveMinuteGraph",
+    name = "Five-minute price graph",
+    description = FIVE_MINUTE_DISCLOSURE,
+    section = displaySection,
+    position = 44
+  )
+  default boolean fiveMinuteGraph() { return true; }
+  String FIVE_MINUTE_DISCLOSURE = "5-minute bars in the price graph. Downloads the Wiki all-items 5-minute prices while logged in. See README.";
 
   // Colours only: nothing about what is suggested, warned about or sent depends on this. Default is
   // the look the panel has always had, so an existing player sees no change unless they pick one.
@@ -406,9 +347,7 @@ public interface EviLiveConfig extends Config {
     section = displaySection,
     position = 43
   )
-  default PanelTheme panelTheme() {
-    return PanelTheme.RUNELITE;
-  }
+  default PanelTheme panelTheme() { return PanelTheme.RUNELITE; }
 
   // ------------------------------------------------------------------ Trade history
   //
@@ -424,16 +363,16 @@ public interface EviLiveConfig extends Config {
   )
   String historySection = "historySection";
 
+  // The history import (2 Dec 2026): OFF by default. On, the plugin lists the import folder and reads the CSV files in it;
+  // nothing is imported until the player reviews a file and presses Import. A local file only -- no request is made.
   @ConfigItem(
-    keyName = "importBridgeHistory",
-    name = "Import old trade history",
-    description = "Copies once: " + PluginFolder.PATH + "/import/events.jsonl and preferences.json. Off: reads nothing.",
+    keyName = "importHistoryFile",
+    name = "Import trade history from a file",
+    description = "Reads CSV files you put in " + PluginFolder.PATH + "/import. You confirm each one. See README.",
     section = historySection,
-    position = 51
+    position = 52
   )
-  default boolean importBridgeHistory() {
-    return false;
-  }
+  default boolean importHistoryFile() { return false; }
 
   // Hidden (voluntary trade-log sharing, 9 Oct 2026): the plugin version at which the sidebar's "Not now" was pressed. The
   // invitation comes back when the version differs (ShareInvite.shown). Written by the sidebar only; empty until then.
@@ -445,7 +384,5 @@ public interface EviLiveConfig extends Config {
     position = 55,
     hidden = true
   )
-  default String shareInviteDismissedVersion() {
-    return "";
-  }
+  default String shareInviteDismissedVersion() { return ""; }
 }

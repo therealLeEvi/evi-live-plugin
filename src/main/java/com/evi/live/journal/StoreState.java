@@ -1,8 +1,7 @@
 package com.evi.live.journal;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.SortedMap;
+import lombok.*;
+import java.util.*;
 
 /**
  * Everything store.mjs's {@code state(now)} returns, field for field (the bridge serves it as
@@ -14,35 +13,59 @@ import java.util.SortedMap;
  * the {@code !account || x.account === account} shape that leaked one account's holdings to another on 6 Oct.
  */
 public final class StoreState {
-  public final int version = 1;
-  public final long serverTime;
-  public final List<SessionView> sessions;
+  final int version = 1;
+  final long serverTime;
+  final List<SessionView> sessions;
   /** Offers in a live, logged-in session's slots that are not finished. */
   public final List<Offer> active;
   /** Offers in a live, logged-in session's slots, finished-but-uncollected included. */
   public final List<Offer> occupied;
   /** Finished offers (empty cancels left out), newest update first. */
-  public final List<CompletedOffer> completed;
-  public final List<ManualFlip> flips;
-  public final List<ManualFlip> removedFlips;
+  final List<CompletedOffer> completed;
+  public final List<ManualFlip> flips, removedFlips;
   public final List<FifoMatcher.AutoFlip> autoFlips;
   public final List<FifoMatcher.OpenPosition> autoOpenPositions;
   public final List<FifoMatcher.UnmatchedSell> autoUnmatchedSells;
-  public final FifoMatcher.DataHealth dataHealth;
+  final FifoMatcher.DataHealth dataHealth;
   public final List<String> personalUseBuyIds;
-  public final List<Integer> personalUseItemIds;
-  public final List<Integer> personalUseItems;
+  public final List<Integer> personalUseItemIds, personalUseItems;
   /** Item id to kept count. Sorted ascending, because a JS object with integer keys iterates that way. */
   public final SortedMap<Integer, Long> personalUseKept;
   public final List<ImportedFlip> importedFlips;
   /** Null when nothing was imported. */
-  public final ImportedSummary importedSummary;
+  final ImportedSummary importedSummary;
   public final List<ClosedPosition> closedPositions;
-  public final int linkedLoginOffers;
+  final int linkedLoginOffers;
   /** Offers that ended while EVI was not watching (store.mjs {@code endedUnseen}), in the order they were found gone. */
   public final List<EndedUnseenOffer> endedUnseen;
-  public final long netProfit;
-  public final int tradeCount;
+  final long netProfit;
+  final int tradeCount;
+
+  /** The history of {@code history} (no record was applied since it was worked out) with the sessions and slots as they are now. */
+  StoreState(long serverTime, List<SessionView> sessions, List<Offer> active, List<Offer> occupied, StoreState history) {
+    this.serverTime = serverTime;
+    this.sessions = Collections.unmodifiableList(sessions);
+    this.active = Collections.unmodifiableList(active);
+    this.occupied = Collections.unmodifiableList(occupied);
+    this.completed = history.completed;
+    this.flips = history.flips;
+    this.removedFlips = history.removedFlips;
+    this.autoFlips = history.autoFlips;
+    this.autoOpenPositions = history.autoOpenPositions;
+    this.autoUnmatchedSells = history.autoUnmatchedSells;
+    this.dataHealth = history.dataHealth;
+    this.personalUseBuyIds = history.personalUseBuyIds;
+    this.personalUseItemIds = history.personalUseItemIds;
+    this.personalUseItems = history.personalUseItems;
+    this.personalUseKept = history.personalUseKept;
+    this.importedFlips = history.importedFlips;
+    this.importedSummary = history.importedSummary;
+    this.closedPositions = history.closedPositions;
+    this.linkedLoginOffers = history.linkedLoginOffers;
+    this.endedUnseen = history.endedUnseen;
+    this.netProfit = history.netProfit;
+    this.tradeCount = history.tradeCount;
+  }
 
   StoreState(long serverTime, List<SessionView> sessions, List<Offer> active, List<Offer> occupied, List<CompletedOffer> completed,
              List<ManualFlip> flips, List<ManualFlip> removedFlips, FifoMatcher.Result auto, FifoMatcher.DataHealth dataHealth,
@@ -74,17 +97,15 @@ public final class StoreState {
   }
 
   /** A client session: {id, account, seq, lastSeen, loggedIn, slots, capturedAt?, live}. */
-  public static final class SessionView {
-    public final String id;
-    public final String account;
-    public final long seq;
-    public final long lastSeen;
+  static final class SessionView {
+    public final String id, account;
+    final long seq, lastSeen;
     public final boolean loggedIn;
     /** The packet's offerIds as sent (not resolved through aliases), EMPTY slots included. */
-    public final List<String> slots;
+    final List<String> slots;
     /** Null after a bridge restart until the session's next packet: a replayed session was never captured live. */
-    public final Long capturedAt;
-    public final boolean live;
+    final Long capturedAt;
+    final boolean live;
 
     SessionView(String id, Store.Session s, boolean live) {
       this.id = id;
@@ -99,26 +120,18 @@ public final class StoreState {
   }
 
   /** A finished offer as listed: the offer, its exact sale proceeds (sells only) and whether it was a probe. */
-  public static final class CompletedOffer {
+  @RequiredArgsConstructor
+  static final class CompletedOffer {
     public final Offer offer;
     /** Null for a buy, and for a sale with no usable tax calculation. */
-    public final Tax.Proceeds proceeds;
-    public final boolean marginCheck;
-
-    CompletedOffer(Offer offer, Tax.Proceeds proceeds, boolean marginCheck) {
-      this.offer = offer;
-      this.proceeds = proceeds;
-      this.marginCheck = marginCheck;
-    }
+    final Tax.Proceeds proceeds;
+    final boolean marginCheck;
   }
 
-  public static final class ImportedSummary {
-    public final int count;
-    public final int items;
-    public final long profit;
-    public final long from;
-    public final long to;
-    public final List<String> sources;
+  static final class ImportedSummary {
+    public final int count, items;
+    public final long profit, from, to;
+    final List<String> sources;
 
     ImportedSummary(int count, int items, long profit, long from, long to, List<String> sources) {
       this.count = count;
@@ -131,32 +144,19 @@ public final class StoreState {
   }
 
   /** {offerId, at}: an offer found gone at its account's next login, and that packet's ts. */
+  @RequiredArgsConstructor
   public static final class EndedUnseenOffer {
     public final String offerId;
     public final long at;
-
-    EndedUnseenOffer(String offerId, long at) {
-      this.offerId = offerId;
-      this.at = at;
-    }
   }
 
   /** A closed position, with the buy's name, item and account when the buy is still known (null otherwise). */
+  @RequiredArgsConstructor
   public static final class ClosedPosition {
-    public final String buyId;
-    public final String reason;
+    public final String buyId, reason;
     public final long at;
     public final String item;
     public final Integer itemId;
     public final String account;
-
-    ClosedPosition(String buyId, String reason, long at, String item, Integer itemId, String account) {
-      this.buyId = buyId;
-      this.reason = reason;
-      this.at = at;
-      this.item = item;
-      this.itemId = itemId;
-      this.account = account;
-    }
   }
 }

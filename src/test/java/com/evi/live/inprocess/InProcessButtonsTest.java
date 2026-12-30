@@ -95,7 +95,7 @@ public final class InProcessButtonsTest {
 
   static Life start(Filepath root, AtomicLong clock, Map<String, String> config, EngineRig.TestMarket tm, Life before, List<String> logged) {
     Life l = new Life();
-    l.journal = new PluginJournal(root, clock::get, EngineRig.PARSER, () -> false, logged::add);
+    l.journal = new PluginJournal(root, clock::get, EngineRig.PARSER, logged::add);
     l.journal.start(before == null ? null : before.journal);
     l.records = new SuggestionRecords(root, EngineRig.PARSER, logged::add);
     // per character since 8 Oct 2026: one list per profile (here the account stands for its RuneScape profile)

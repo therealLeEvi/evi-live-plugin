@@ -1,11 +1,11 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.Tax;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
 import com.evi.live.market.LatestPrices;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.function.IntFunction;
 
 /**
  * "This hasn't sold. Here is what it would take." (bridge/relist.mjs {@code relistAdvice}). Pure; the clock is passed in.
@@ -31,35 +31,27 @@ public final class Relist {
   private Relist() {}
 
   /** RELIST_AFTER_SHARE: a quarter of the target duration (the backtest's 6 hours into a 24-hour window). */
-  public static final double RELIST_AFTER_SHARE = 0.25;
-  public static final double MIN_WAIT_MINUTES = 30;
+  static final double RELIST_AFTER_SHARE = 0.25;
+  static final double MIN_WAIT_MINUTES = 30;
   /** MIN_GAP: below this the market has barely moved and repricing is noise. */
-  public static final double MIN_GAP = 0.005;
+  static final double MIN_GAP = 0.005;
   /**
    * DRIFT_SPEAKS_NOW: past 1% over the going rate asks took 6-7 hours and a third never sold (a few hundred sell offers
    * watched from placement). 2% was tried first and stayed silent on the hauberk at 1.59% that prompted it, so 1.5%.
    */
-  public static final double DRIFT_SPEAKS_NOW = 0.015;
+  static final double DRIFT_SPEAKS_NOW = 0.015;
   /** PLUGIN_SPEAKS_ABOVE: the plugin's own OFFER_DRIFT_THRESHOLD; the early path hands over here, unless below break-even. */
-  public static final double PLUGIN_SPEAKS_ABOVE = 0.05;
+  static final double PLUGIN_SPEAKS_ABOVE = 0.05;
   /** DRIFT_MIN_WAIT_MINUTES: an ask within 1% of the market typically fills in 6 to 24 minutes. */
-  public static final double DRIFT_MIN_WAIT_MINUTES = 15;
+  static final double DRIFT_MIN_WAIT_MINUTES = 15;
 
   /** An in-progress SELL offer: {itemId, name, price, remaining, firstSeen}. NaN/null for what the caller did not have. */
-  public static final class SellOffer {
+  @RequiredArgsConstructor
+  static final class SellOffer {
     public final int itemId;
     public final String name;
-    public final double price;
-    public final double remaining;
+    public final double price, remaining;
     public final Double firstSeen;
-
-    public SellOffer(int itemId, String name, double price, double remaining, Double firstSeen) {
-      this.itemId = itemId;
-      this.name = name;
-      this.price = price;
-      this.remaining = remaining;
-      this.firstSeen = firstSeen;
-    }
   }
 
   /**
@@ -68,10 +60,10 @@ public final class Relist {
    * when none is set (the bridge's {@code targetDurationMinutes ?? 1440}).
    */
   // patientPrice: the patient price per item (engine/Patience) where that rule speaks now; a null function = never.
-  public static List<AdviceNote> forAccount(AccountView view, LatestPrices marketLatest, double targetDurationMinutes, double now,
-                                            java.util.function.IntFunction<Long> patientPrice) {
+  static List<AdviceNote> forAccount(AccountView view, LatestPrices marketLatest, double targetDurationMinutes, double now,
+                                            IntFunction<Long> patientPrice) {
     // server.mjs builds the map over this account's live sells only; so does this.
-    Map<Integer, Long> patience = new java.util.LinkedHashMap<>();
+    Map<Integer, Long> patience = new LinkedHashMap<>();
     if (patientPrice != null)
       for (Offer o : view.liveSells) {
         Long p = patientPrice.apply(o.itemId);
@@ -83,19 +75,6 @@ public final class Relist {
     return relistAdvice(offers, AdviceNotes.pricesFor(marketLatest, view.liveSells), view.costBasis, targetDurationMinutes, now, patience);
   }
 
-  /**
-   * relistAdvice: one note per offer worth mentioning, in offer order. An offer priced at or under the market is left
-   * alone (it is simply queueing). {@code prices}: item id to its live price (only {@code sellPrice} is read);
-   * {@code costBasis}: item id to what was actually paid per unit, where the journal knows it (null: knows nothing).
-   * {@code targetDurationMinutes}: the bridge passes the player's pace, or 1440 when none is set.
-   * <p>Package-private on purpose: outside the engine the only way in is {@link #forAccount}, which reads ONE account's
-   * records from its {@link AccountView}. The parity harness (same package) drives this record-level core directly.
-   */
-  static List<AdviceNote> relistAdvice(List<SellOffer> offers, Map<Integer, AdviceNote.Price> prices, Map<Integer, Double> costBasis,
-                                              double targetDurationMinutes, double now) {
-    return relistAdvice(offers, prices, costBasis, targetDurationMinutes, now, null);
-  }
-
   /** relistAdvice with {@code patience}: item id to the patient price where that rule speaks (null: never). */
   static List<AdviceNote> relistAdvice(List<SellOffer> offers, Map<Integer, AdviceNote.Price> prices, Map<Integer, Double> costBasis,
                                               double targetDurationMinutes, double now, Map<Integer, Long> patience) {
@@ -103,7 +82,7 @@ public final class Relist {
     List<AdviceNote> out = new ArrayList<>();
     if (offers == null) return out;
     for (SellOffer offer : offers) {
-      if (offer == null || !(offer.price > 0) || offer.firstSeen == null || !JsValues.isFinite(offer.firstSeen)) continue;
+      if (offer == null || !(offer.price > 0) || offer.firstSeen == null || !isFinite(offer.firstSeen)) continue;
       double openMinutes = (now - offer.firstSeen) / 60000;
       AdviceNote.Price p = prices == null ? null : prices.get(offer.itemId);
       Double marketBoxed = p == null ? null : p.sellPrice;
@@ -127,25 +106,25 @@ public final class Relist {
         && (gap < PLUGIN_SPEAKS_ABOVE || marketUnderBreakEven);
       if (!pastTheClock && !drifted) continue;
       double hours = openMinutes / 60;
-      String rounded = ThinMarket.stripPointZero(JsValues.toFixed(hours, hours < 10 ? 1 : 0)); // "8 hours", not "8.0 hours"
-      String waited = hours >= 1 ? rounded + " hour" + ("1".equals(rounded) ? "" : "s") : JsValues.text(JsValues.jsRound(openMinutes)) + " minutes";
-      String what = offer.remaining > 0 ? JsValues.localeUs(offer.remaining) + " still unsold" : "unsold";
+      String rounded = ThinMarket.stripPointZero(toFixed(hours, hours < 10 ? 1 : 0)); // "8 hours", not "8.0 hours"
+      String waited = hours >= 1 ? rounded + " hour" + ("1".equals(rounded) ? "" : "s") : text(jsRound(openMinutes)) + " minutes";
+      String what = offer.remaining > 0 ? localeUs(offer.remaining) + " still unsold" : "unsold";
       // The 6-7h figure is EVI's OWN measurement over one player's sell offers, never "your own asks".
       String head = pastTheClock
         ? what + " after " + waited + "."
-        : JsValues.toFixed(gap * 100, 1) + "% over the going rate, " + what + ". Past 1%, asks have taken 6-7h to sell in EVI's measurements, and a third never did.";
+        : toFixed(gap * 100, 1) + "% over the going rate, " + what + ". Past 1%, asks have taken 6-7h to sell in EVI's measurements, and a third never did.";
       String message;
       double suggestedPrice;
       if (breakEven == null) {
         suggestedPrice = market;
-        message = head + " Relisting nearer " + JsValues.localeUs(market) + " would be likelier to sell. EVI doesn't know what you paid, so check it is still a profit.";
+        message = head + " Relisting nearer " + localeUs(market) + " would be likelier to sell. EVI doesn't know what you paid, so check it is still a profit.";
       } else if (!marketUnderBreakEven) {
         suggestedPrice = market;
-        message = head + " Relisting at market still clears your break-even of " + JsValues.localeUs(breakEven) + " after tax. Your call -- EVI never relists for you.";
+        message = head + " Relisting at market still clears your break-even of " + localeUs(breakEven) + " after tax. Your call -- EVI never relists for you.";
       } else {
         // The market is under water. Say so and stop; cutting a loss is the player's decision.
         suggestedPrice = breakEven;
-        message = head + " The market is now BELOW your break-even (" + JsValues.localeUs(breakEven) + " after tax), so relisting there would lock in a loss. Hold or cut -- EVI won't choose for you.";
+        message = head + " The market is now BELOW your break-even (" + localeUs(breakEven) + " after tax), so relisting there would lock in a loss. Hold or cut -- EVI won't choose for you.";
       }
       // ON THE CARD, not one hover away (28 Oct 2026, the maintainer: "if evi did it isn't clearly visible enough"). Below
       // break-even the card's own line states how far the market is under break-even and, where the patience rule speaks,
@@ -153,12 +132,12 @@ public final class Relist {
       String detail = null;
       if (marketUnderBreakEven) {
         detail = message;
-        String under = JsValues.toFixed((breakEven - market) / breakEven * 100, 1);
-        message = "Market is " + under + "% under your break-even of " + JsValues.localeUs(breakEven) + " after tax, so selling at it is a loss."
-          + (patient != null && patient > market ? " Typical high today: " + JsValues.localeUs(patient) + "." : "")
+        String under = toFixed((breakEven - market) / breakEven * 100, 1);
+        message = "Market is " + under + "% under your break-even of " + localeUs(breakEven) + " after tax, so selling at it is a loss."
+          + (patient != null && patient > market ? " Typical high today: " + localeUs(patient) + "." : "")
           + " Hold or cut -- your call.";
       }
-      AdviceNote n = new AdviceNote(offer.itemId);
+      var n = new AdviceNote(offer.itemId);
       n.name = offer.name;
       n.message = message;
       n.detail = detail;
@@ -166,10 +145,10 @@ public final class Relist {
       n.marketPrice = market;
       n.level = marketUnderBreakEven ? "warn" : "caution";
       n.label = pastTheClock ? "Not selling" : "Market moved away";
-      n.figures = JsValues.localeUs(offer.price) + " asked · " + JsValues.localeUs(market) + " market";
+      n.figures = localeUs(offer.price) + " asked · " + localeUs(market) + " market";
       n.breakEven = breakEven == null ? null : (double) breakEven;
       n.suggestedPrice = suggestedPrice;
-      n.openMinutes = JsValues.jsRound(openMinutes);
+      n.openMinutes = jsRound(openMinutes);
       n.belowBreakEven = marketUnderBreakEven;
       out.add(n);
     }

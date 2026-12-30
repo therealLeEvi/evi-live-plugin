@@ -35,6 +35,7 @@ public final class JournalIntentTest {
     bridgeWrittenHugePurchase();
     importRefusesUnsafeNet();
     profitSinceBoundary();
+    historyKeptBetweenRecords();
     System.out.println("PASS: journal intent -- tax (under-50 floor, the 5,000,000 cap from 250m, exempt chisel and bond, the 30 May 2025 era), "
       + "Math.round half-up on .5 ties (+0.5 -> 1, -1.5 -> -1, capital 2.5 -> 3), the 1-unit instant probe invisible while one at its asked price is a trade, "
       + "FIFO/limits/cost basis never crossing accounts (null account answers nothing), a client restart mid-offer linked to its original, "
@@ -181,7 +182,7 @@ public final class JournalIntentTest {
     Offer sell = new Offer(1, "SOLD", "s1", 561, "Nature rune", 3, 1, 1, 3, true, null, "acct-a", "s", T0 + 3000, T0 + 4000, T0 + 4000, null);
     java.util.Map<String, FifoMatcher.Closed> closed = new java.util.HashMap<>();
     closed.put("b1", new FifoMatcher.Closed("used", T0 + 5000));
-    FifoMatcher.Result r = FifoMatcher.computeAutoFlips(Arrays.asList(buy, sell), closed);
+    FifoMatcher.Result r = FifoMatcher.computeAutoFlips(Arrays.asList(buy, sell), closed, java.util.Collections.emptyList(), java.util.Collections.emptyList());
     check(r.flips.size() == 1, "one partial flip from the closed lot");
     FifoMatcher.AutoFlip f = r.flips.get(0);
     check(f.capital == 3 && f.netProceeds == 3 && f.profit == 1 && Boolean.TRUE.equals(f.partial), "capital 2.5 -> 3, profit 0.5 -> 1 (half-up), got " + f.capital + "/" + f.profit);
@@ -190,7 +191,7 @@ public final class JournalIntentTest {
     Offer fs = new Offer(1, "SOLD", "s2", 554, "Fire rune", 2, 1, 1, 2, true, null, "acct-a", "s", T0 + 3000, T0 + 4000, T0 + 4000, null);
     closed.clear();
     closed.put("b2", new FifoMatcher.Closed("sold-untracked", T0 + 5000));
-    FifoMatcher.AutoFlip g = FifoMatcher.computeAutoFlips(Arrays.asList(fb, fs), closed).flips.get(0);
+    FifoMatcher.AutoFlip g = FifoMatcher.computeAutoFlips(Arrays.asList(fb, fs), closed, java.util.Collections.emptyList(), java.util.Collections.emptyList()).flips.get(0);
     check(g.profit == -1 && g.capital == 4, "profit -1.5 -> -1 and capital 3.5 -> 4 (JS half-up), got " + g.profit + "/" + g.capital);
   }
 
@@ -201,9 +202,9 @@ public final class JournalIntentTest {
     check(!FifoMatcher.isMarginCheck(probeBuy(1_600_000, 1_500_000, -1)) && !FifoMatcher.isMarginCheck(
       new Offer(0, "BOUGHT", "p", 4151, "w", 1_600_000, 1, 1, 1_500_000, true, null, "acct-a", "s", T0, T0, T0, null)),
       "no tick reading is never a probe (only positive evidence excludes)");
-    FifoMatcher.Result r = FifoMatcher.computeAutoFlips(Arrays.asList(probeBuy(1_600_000, 1_500_000, 1)), new java.util.HashMap<>());
+    FifoMatcher.Result r = FifoMatcher.computeAutoFlips(Arrays.asList(probeBuy(1_600_000, 1_500_000, 1)), new java.util.HashMap<>(), java.util.Collections.emptyList(), java.util.Collections.emptyList());
     check(r.openPositions.isEmpty() && r.flips.isEmpty(), "a probe never becomes a position");
-    FifoMatcher.Result r2 = FifoMatcher.computeAutoFlips(Arrays.asList(probeBuy(1_500_000, 1_500_000, 1)), new java.util.HashMap<>());
+    FifoMatcher.Result r2 = FifoMatcher.computeAutoFlips(Arrays.asList(probeBuy(1_500_000, 1_500_000, 1)), new java.util.HashMap<>(), java.util.Collections.emptyList(), java.util.Collections.emptyList());
     check(r2.openPositions.size() == 1 && r2.openPositions.get(0).unitCost == 1_500_000, "the at-price buy IS held, at 1,500,000");
   }
 
@@ -302,7 +303,7 @@ public final class JournalIntentTest {
     rec.addProperty("unitPrice", 2_000_000_000L);
     rec.addProperty("at", T0 - 3_600_000);
     rec.addProperty("account", "acct-a");
-    check(s.recordPurchase(rec, T0).cost == 6_000_000_000L, "3 x 2,000,000,000 costs 6,000,000,000 (past 2^31)");
+    check(StoreReview.recordPurchase(s, rec, T0).cost == 6_000_000_000L, "3 x 2,000,000,000 costs 6,000,000,000 (past 2^31)");
     StoreState st = s.state(T0);
     check(st.dataHealth.openCost == 6_000_000_000L, "open cost 6e9");
     // The largest total cost this port records is 2^53 - 1 exactly (441,650,591 x 20,394,401); one unit
@@ -312,13 +313,13 @@ public final class JournalIntentTest {
     edge.addProperty("quantity", 20_394_401L);
     edge.addProperty("unitPrice", 441_650_591L);
     edge.addProperty("at", T0 - 2);
-    check(s.recordPurchase(edge, T0).cost == 9_007_199_254_740_991L, "a cost of exactly 2^53 - 1 is recorded");
+    check(StoreReview.recordPurchase(s, edge, T0).cost == 9_007_199_254_740_991L, "a cost of exactly 2^53 - 1 is recorded");
     JsonObject over = edge.deepCopy();
     over.addProperty("quantity", 20_394_402L);
     over.addProperty("at", T0 - 1);
     int lines = journal.size();
     try {
-      s.recordPurchase(over, T0);
+      StoreReview.recordPurchase(s, over, T0);
       throw new AssertionError("a total cost past 2^53 - 1 must be refused");
     } catch (JournalException e) {
       check(e.getMessage().equals("That purchase is too large to record: its total cost is past 9,007,199,254,740,991 GP, the most EVI can count exactly"),
@@ -330,7 +331,7 @@ public final class JournalIntentTest {
     huge.addProperty("unitPrice", 2_147_483_647L);
     huge.addProperty("at", T0 - 3);
     try {
-      s.recordPurchase(huge, T0);
+      StoreReview.recordPurchase(s, huge, T0);
       throw new AssertionError("2,147,483,647 x 2,147,483,647 must be refused (the verifier's overflow case)");
     } catch (JournalException e) {
       check(e.getMessage().startsWith("That purchase is too large to record"), e.getMessage());
@@ -348,15 +349,15 @@ public final class JournalIntentTest {
   // personalUseKept is Object.fromEntries of a Map. Marked whip (4151) first, then nature rune (561).
   private static void keptCountsIterateAscending() {
     Store s = fresh();
-    s.markPersonalUseItem(4151, true, 2L);
-    s.markPersonalUseItem(561, true, 1L);
-    s.markPersonalUseItem(13190, true, null);
+    StoreReview.markPersonalUseItem(s, 4151, true, 2L);
+    StoreReview.markPersonalUseItem(s, 561, true, 1L);
+    StoreReview.markPersonalUseItem(s, 13190, true, null);
     StoreState st = s.state(T0);
     check(new ArrayList<>(st.personalUseKept.keySet()).equals(Arrays.asList(561, 4151)), "kept counts by ascending id: " + st.personalUseKept);
     check(st.personalUseKept.get(4151) == 2L && st.personalUseKept.get(561) == 1L, "the counts themselves");
     check(st.personalUseItems.equals(Arrays.asList(4151, 561, 13190)), "the item list keeps MARK order (a JS Set): " + st.personalUseItems);
     check(st.personalUseItemIds.equals(Arrays.asList(13190)), "only the count-less mark is a blanket exclusion");
-    check(s.markPersonalUseItem(4151, true, 1L).kept == 2L, "re-marking with fewer never lowers the count");
+    check(StoreReview.markPersonalUseItem(s, 4151, true, 1L).kept == 2L, "re-marking with fewer never lowers the count");
   }
 
   // The verifier's overflow, 6 Oct: past 2^63 the old port wrapped a -1.38e19 loss to +4.6e18 and
@@ -459,7 +460,7 @@ public final class JournalIntentTest {
     JsonArray ids = new JsonArray();
     ids.add(sell);
     a.add("sellIds", ids);
-    ManualFlip f = s.confirm(a, t, () -> "flip-1");
+    ManualFlip f = StoreReview.confirm(s, a, t, () -> "flip-1");
     check(f.capital == 4_611_686_014_132_420_608L && f.netProceeds == 2_147_483_647L && f.profit == -4_611_686_011_984_936_960L,
       "JS's capital and profit: " + f.capital + " / " + f.profit);
     check(journal.get(journal.size() - 1).contains("\"capital\":4611686014132420600,\"netProceeds\":2147483647,\"profit\":-4611686011984937000,"),
@@ -496,6 +497,115 @@ public final class JournalIntentTest {
     flip.addProperty("profit", 9_007_199_254_739_991L);
     check(s.importFlips(req).accepted == 1, "a net of exactly 2^53 - 1 is accepted");
     check(journal.size() == 1 && journal.get(0).contains("\"netProceeds\":9007199254740991,"), "and journalled exactly: " + journal);
+  }
+
+  // state() keeps its history half between records. Whatever was applied, the kept history must equal one worked out
+  // from nothing; with nothing applied it must BE the kept one, while sessions and slots still follow the clock.
+  private static void sameAsFresh(Store s, String step) {
+    String keptText = ParityJson.state(s.state(t)).toString();
+    s.forgetHistory();
+    String freshText = ParityJson.state(s.state(t)).toString();
+    check(keptText.equals(freshText), "after " + step + ", the kept history differs from a fresh one");
+  }
+
+  private static void historyKeptBetweenRecords() {
+    Store s = fresh();
+    t = T0;
+    Client a = new Client("acct-a", "s-a1");
+    send(s, a);
+    sameAsFresh(s, "a login");
+    String buy = a.place(0, 561, "Nature rune", 205, 100, true);
+    send(s, a);
+    sameAsFresh(s, "a buy placed");
+    a.fill(0, 100, 20_400, 3);
+    send(s, a);
+    sameAsFresh(s, "the buy filling");
+    check(s.state(t).autoOpenPositions.size() == 1, "the filled buy is an open position");
+    s.markPersonalUse(buy, true);
+    sameAsFresh(s, "a personal-use mark");
+    check(s.state(t).autoOpenPositions.isEmpty(), "and the mark is seen at the very next look, not a poll later");
+    s.markPersonalUse(buy, false);
+    sameAsFresh(s, "the mark undone");
+    StoreReview.markPersonalUseItem(s, 561, true, 5L);
+    sameAsFresh(s, "an item-level mark");
+    StoreReview.markPersonalUseItem(s, 561, false, null);
+    sameAsFresh(s, "the item-level mark undone");
+    s.closePosition(buy, "used", t);
+    sameAsFresh(s, "a position closed");
+    check(s.state(t).closedPositions.size() == 1, "the closed position shows at once");
+    JsonObject reopenArgs = new JsonObject();
+    reopenArgs.addProperty("buyId", buy);
+    reopenArgs.addProperty("closed", false);
+    s.closePosition(reopenArgs, t);
+    sameAsFresh(s, "the position reopened");
+    String told = "recorded:314:" + (T0 - 3_600_000) + ":50:10";
+    s.apply(new JournalRecord.PurchaseRecorded(told, 314, "Feather", 10, 50, T0 - 3_600_000, "acct-a"));
+    sameAsFresh(s, "a purchase told to EVI");
+    s.apply(new JournalRecord.PurchaseRecordRemoved(told));
+    sameAsFresh(s, "that purchase taken back");
+    JsonObject flip = new JsonObject();
+    flip.addProperty("fp", "k1");
+    flip.addProperty("itemId", 563);
+    flip.addProperty("item", "Law rune");
+    flip.addProperty("quantity", 10);
+    flip.addProperty("capital", 1000);
+    flip.addProperty("profit", 120);
+    flip.addProperty("firstBuy", T0 - 7_200_000);
+    flip.addProperty("lastSell", T0 - 3_600_000);
+    JsonObject req = new JsonObject();
+    req.addProperty("source", "csv");
+    JsonArray rows = new JsonArray();
+    rows.add(flip);
+    req.add("flips", rows);
+    check(s.importFlips(req).accepted == 1, "one imported trade");
+    sameAsFresh(s, "an import");
+    check(s.state(t).importedFlips.size() == 1, "the import shows at once");
+    a.slots[0] = null;
+    String sell = a.place(1, 561, "Nature rune", 214, 100, false);
+    send(s, a);
+    sameAsFresh(s, "a sell placed");
+    a.fill(1, 100, 21_400, -1);
+    send(s, a);
+    sameAsFresh(s, "the sell filling");
+    check(s.state(t).autoFlips.size() == 1 && s.state(t).autoOpenPositions.isEmpty(), "the flip is matched at once");
+    JsonObject pair = new JsonObject();
+    pair.addProperty("buyId", buy);
+    JsonArray sells = new JsonArray();
+    sells.add(sell);
+    pair.add("sellIds", sells);
+    ManualFlip reviewed = StoreReview.confirm(s, pair, t, () -> "flip-k");
+    sameAsFresh(s, "a reviewed match");
+    check(s.state(t).flips.size() == 1 && s.state(t).autoFlips.isEmpty(), "the reviewed match replaces the automatic one at once");
+    JsonObject mark = new JsonObject();
+    mark.addProperty("id", reviewed.id);
+    mark.addProperty("removed", true);
+    StoreReview.setRemoved(s, mark);
+    sameAsFresh(s, "the reviewed match removed");
+    StoreReview.reopen(s, mark);
+    sameAsFresh(s, "the reviewed match reopened");
+    Client b = a.restart("s-a2");
+    send(s, b);
+    sameAsFresh(s, "a client restart");
+    // Nothing applied: the history IS the kept one, and the clock still moves the sessions and slots.
+    b.slots[1] = null;
+    b.place(2, 563, "Law rune", 120, 10, true);
+    send(s, b);
+    StoreState one = s.state(t), two = s.state(t + 1);
+    check(one.autoFlips == two.autoFlips && one.completed == two.completed && one.flips == two.flips && one.closedPositions == two.closedPositions,
+      "two looks with no record between them share one history");
+    check(two.serverTime == t + 1 && one.active.size() == 1 && two.active.size() == 1, "each look carries its own time, and the standing offer");
+    int lines = journal.size();
+    send(s, b); // a heartbeat: nothing changed, nothing journalled
+    StoreState beat = s.state(t);
+    check(journal.size() == lines && beat.completed == one.completed, "a heartbeat applies nothing and keeps the history");
+    StoreState later = s.state(t + 60_000);
+    check(later.completed == one.completed && later.active.isEmpty() && !later.sessions.isEmpty() && beat.active.size() == 1,
+      "a minute with no packet: the same history, but the session is no longer live and its slots are not counted");
+    b.fill(2, 10, 1_200, 2);
+    send(s, b);
+    StoreState after = s.state(t);
+    check(after.completed != one.completed && after.completed.size() == one.completed.size() + 1, "a record applied: the history is worked out again");
+    sameAsFresh(s, "the last fill");
   }
 
   // server.mjs profitSince counts a flip when lastSell >= since: a flip whose last sale is AT the reset
@@ -549,7 +659,7 @@ public final class JournalIntentTest {
     ids.add(sell);
     a.add("sellIds", ids);
     try {
-      s.confirm(a, t, () -> "x");
+      StoreReview.confirm(s, a, t, () -> "x");
       throw new AssertionError("600 of 1,000 must be refused");
     } catch (JournalException e) {
       check(e.getMessage().startsWith("The selected sales total 600 items but the purchase was 1,000."), "message: " + e.getMessage());

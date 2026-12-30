@@ -1,9 +1,7 @@
 package com.evi.live.engine;
 
 import com.evi.live.journal.Js;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
+import java.util.*;
 
 /**
  * THE ENGINE HAS TWO DIFFERENT MEDIANS, and swapping them changes answers (bridge-inventory risk 7):
@@ -21,7 +19,7 @@ public final class Medians {
   private Medians() {}
 
   /** median(): null for no values; the middle value, or the mean of the middle two for an even count. */
-  public static Double average(List<Double> values) {
+  static Double average(List<Double> values) {
     if (values.isEmpty()) return null;
     List<Double> s = new ArrayList<>(values);
     s.sort((a, b) -> Js.compare(a, b));
@@ -29,11 +27,4 @@ public final class Medians {
     return s.size() % 2 == 1 ? s.get(mid) : (s.get(mid - 1) + s.get(mid)) / 2;
   }
 
-  /** {@code s[Math.floor(s.length / 2)]} of the sorted values; null for none. */
-  public static Long upper(long[] values) {
-    if (values.length == 0) return null;
-    long[] s = values.clone();
-    Arrays.sort(s);
-    return s[s.length / 2];
-  }
 }

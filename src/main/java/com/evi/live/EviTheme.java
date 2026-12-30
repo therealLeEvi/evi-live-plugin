@@ -1,6 +1,8 @@
 package com.evi.live;
 
+import lombok.*;
 import java.awt.Color;
+import net.runelite.client.ui.ColorScheme;
 
 /**
  * EVI's single shared color palette, used everywhere the plugin draws its own UI: the sidebar
@@ -34,14 +36,13 @@ final class EviTheme {
 
   /** BRAND at a given alpha, for translucent highlights -- keeps every translucent use tied to the
    *  exact same base color instead of separate hand-rolled Color(r,g,b,a) literals. */
-  static Color brand(int alpha) {
-    return new Color(BRAND.getRed(), BRAND.getGreen(), BRAND.getBlue(), alpha);
-  }
+  static Color brand(int alpha) { return new Color(BRAND.getRed(), BRAND.getGreen(), BRAND.getBlue(), alpha); }
 
   /** One sidebar colour scheme (see PanelTheme). The panel asks the active palette for every colour
    *  it paints, so adding or changing a scheme never means hunting colours through the panel code.
    *  RuneLite's own ColorScheme values are used for the default, which is what makes the panel look
    *  like the rest of the client rather than a second gray scale invented here. */
+  @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
   static final class Palette {
     final Color background, card, text, muted, accent, warn, buttonFace, buttonText, rule;
     /** For the suggestion card's verdict: a check that passed, and one that failed. `warn` already
@@ -49,21 +50,15 @@ final class EviTheme {
      *  Both are toned per palette rather than shared, because RuneLite's bright green on the Old
      *  School parchment reads as a different product. */
     final Color good, bad;
-    private Palette(Color background, Color card, Color text, Color muted, Color accent, Color warn,
-                    Color buttonFace, Color buttonText, Color rule, Color good, Color bad) {
-      this.background = background; this.card = card; this.text = text; this.muted = muted;
-      this.accent = accent; this.warn = warn; this.buttonFace = buttonFace; this.buttonText = buttonText; this.rule = rule;
-      this.good = good; this.bad = bad;
-    }
   }
 
   static final Palette RUNELITE = new Palette(
-    net.runelite.client.ui.ColorScheme.DARK_GRAY_COLOR, net.runelite.client.ui.ColorScheme.DARKER_GRAY_COLOR,
-    net.runelite.client.ui.ColorScheme.LIGHT_GRAY_COLOR, net.runelite.client.ui.ColorScheme.LIGHT_GRAY_COLOR,
-    BRAND, net.runelite.client.ui.ColorScheme.PROGRESS_INPROGRESS_COLOR,
-    net.runelite.client.ui.ColorScheme.DARKER_GRAY_COLOR, Color.WHITE,
-    net.runelite.client.ui.ColorScheme.MEDIUM_GRAY_COLOR,
-    net.runelite.client.ui.ColorScheme.PROGRESS_COMPLETE_COLOR, net.runelite.client.ui.ColorScheme.PROGRESS_ERROR_COLOR);
+    ColorScheme.DARK_GRAY_COLOR, ColorScheme.DARKER_GRAY_COLOR,
+    ColorScheme.LIGHT_GRAY_COLOR, ColorScheme.LIGHT_GRAY_COLOR,
+    BRAND, ColorScheme.PROGRESS_INPROGRESS_COLOR,
+    ColorScheme.DARKER_GRAY_COLOR, Color.WHITE,
+    ColorScheme.MEDIUM_GRAY_COLOR,
+    ColorScheme.PROGRESS_COMPLETE_COLOR, ColorScheme.PROGRESS_ERROR_COLOR);
 
   /** The scanner's Old School scheme, to the same values: parchment on worn leather, OSRS gold. */
   static final Palette OLD_SCHOOL = new Palette(
@@ -78,10 +73,15 @@ final class EviTheme {
   static Palette palette() { return active; }
   static void use(PanelTheme theme) { active = theme == PanelTheme.OLD_SCHOOL ? OLD_SCHOOL : RUNELITE; }
 
+  /** A card the mouse is over, when a click opens it: the card's own colour, a step towards the text's. */
+  static Color hover(Palette p) {
+    return new Color(step(p.card.getRed(), p.text.getRed()), step(p.card.getGreen(), p.text.getGreen()), step(p.card.getBlue(), p.text.getBlue()));
+  }
+
+  private static int step(int from, int to) { return from + Math.round((to - from) * 0.15f); }
+
   /** BRAND_DARK at a given alpha, for painted-overlay backdrops (e.g. the item-picker row) --
    *  mostly-opaque navy instead of a generic black rectangle, so the backdrop itself reads as
    *  "EVI" rather than an unstyled box. */
-  static Color backdrop(int alpha) {
-    return new Color(BRAND_DARK.getRed(), BRAND_DARK.getGreen(), BRAND_DARK.getBlue(), alpha);
-  }
+  static Color backdrop(int alpha) { return new Color(BRAND_DARK.getRed(), BRAND_DARK.getGreen(), BRAND_DARK.getBlue(), alpha); }
 }

@@ -128,7 +128,148 @@ public final class EviLiveRiskSkipTest {
     ((SuggestionCache)get(p,"suggestionCache")).set(EviLiveSuggestionTest.suggestion(itemId,"buy",10,20,30));
   }
 
+  static EviLivePlugin.Offer offerOf(String state,int itemId,long price,int total,int filled) {
+    EviLivePlugin.Offer o=new EviLivePlugin.Offer();o.state=state;o.itemId=itemId;o.price=price;o.total=total;o.filled=filled;return o;
+  }
+  static Suggestion bidCard(int itemId,int quote,long bid) {
+    Suggestion s=EviLiveSuggestionTest.suggestion(itemId,"buy",4,quote,quote+50);
+    s.patientBid=new Suggestion.PatientBid();s.patientBid.price=bid;s.patientBid.quickPrice=quote;return s;
+  }
+  /** A buy card for the item at {@code quote} that offers no patient bid. */
+  static Suggestion plainCard(int itemId,int quote) {
+    return EviLiveSuggestionTest.suggestion(itemId,"buy",4,quote,quote+50);
+  }
+  /** A patient bid that ended with nothing filled rests its item for a day; everything else changes nothing. Called from main. */
+  static void patientBidRest()throws Exception {
+    AtomicLong clock=new AtomicLong(5_000_000L);
+    FakeStore skips=new FakeStore(),bids=new FakeStore();
+    EviLivePlugin p=skipPlugin(skips,clock);
+    PatientBidMemory memory=new PatientBidMemory(bids,clock::get);
+    set(p,"patientBidMemory",memory);
+    SkipMemory sm=(SkipMemory)get(p,"skipMemory");
+    long hour=3_600_000L;
+    EviLivePlugin.Offer empty=offerOf("EMPTY",0,0,0,0);
+    // the main card bids 80 on item 100 (quote 100); a further card bids 150 on item 200
+    p.rememberPatientCards(bidCard(100,100,80),java.util.Arrays.asList(bidCard(200,200,150)));
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+    check(memory.holds(100,80),"a buy placed at the card's bid is remembered");
+    check(sm.active().isEmpty(),"placing a bid sets nothing aside");
+    p.patientBidOfferChanged(offerOf("BUYING",100,90,4,0),offerOf("CANCELLED_BUY",100,90,4,0));
+    check(sm.active().isEmpty()&&memory.holds(100,80),"another offer of that item, at another price, ending unfilled is not the bid: nothing set aside, the bid still remembered");
+    p.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),offerOf("BUYING",100,80,4,0));
+    check(memory.holds(100,80)&&sm.active().isEmpty(),"a running bid that is still running changes nothing");
+    // cancelled within the hour: a typing mistake, not a bid that failed
+    clock.addAndGet(hour-1);
+    p.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),offerOf("CANCELLED_BUY",100,80,4,0));
+    check(sm.active().isEmpty()&&!memory.holds(100,80),"a bid cancelled before it stood an hour sets nothing aside, and is forgotten");
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+    clock.addAndGet(hour);
+    p.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),offerOf("CANCELLED_BUY",100,80,4,0));
+    check(sm.active().contains(100),"a patient bid cancelled with nothing filled sets its item aside");
+    check(!memory.holds(100,80),"and the placement is forgotten");
+    {
+      // a bid whose end this client never saw (logged out, another client) leaves its placement behind; days later an
+      // ORDINARY buy at that same price, cancelled after a minute, is not that bid
+      AtomicLong late=new AtomicLong(9_000_000L);
+      FakeStore lateSkips=new FakeStore(),lateBids=new FakeStore();
+      EviLivePlugin q=skipPlugin(lateSkips,late);
+      PatientBidMemory left=new PatientBidMemory(lateBids,late::get);
+      set(q,"patientBidMemory",left);
+      SkipMemory lateSm=(SkipMemory)get(q,"skipMemory");
+      q.rememberPatientCards(bidCard(100,100,80),null);
+      q.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+      late.addAndGet(72*hour);
+      q.rememberPatientCards(plainCard(100,80),null);   // the item's card now quotes 80 and offers no bid
+      q.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+      check(!left.holds(100,80),"an ordinary buy at an old bid's price is not remembered as a bid, and the unseen one is let go");
+      late.addAndGet(60_000L);
+      q.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),offerOf("CANCELLED_BUY",100,80,4,0));
+      check(lateSm.active().isEmpty(),"so cancelling it after a minute sets nothing aside");
+      // the same without any card for the item in between: the stale placement alone
+      q.rememberPatientCards(bidCard(300,100,70),null);
+      q.patientBidOfferChanged(empty,offerOf("BUYING",300,70,4,0));
+      late.addAndGet(72*hour);
+      EviLivePlugin q2=skipPlugin(lateSkips,late);     // a new client session: no card remembered
+      set(q2,"patientBidMemory",left);
+      q2.patientBidOfferChanged(empty,offerOf("BUYING",300,70,4,0));
+      late.addAndGet(60_000L);
+      q2.patientBidOfferChanged(offerOf("BUYING",300,70,4,0),offerOf("CANCELLED_BUY",300,70,4,0));
+      check(((SkipMemory)get(q2,"skipMemory")).active().isEmpty(),"a stale placement does not make a new buy count as standing for days");
+      // the card loses its bid while the player is typing it: the offer placed at it is still that bid
+      q.rememberPatientCards(bidCard(500,100,80),java.util.Arrays.asList(bidCard(600,200,150)));
+      q.rememberPatientCards(plainCard(500,99),java.util.Arrays.asList(plainCard(600,199)));
+      q.patientBidOfferChanged(empty,offerOf("BUYING",500,80,4,0));
+      q.patientBidOfferChanged(empty,offerOf("BUYING",600,150,4,0));
+      check(left.holds(500,80)&&left.holds(600,150),"a bid shown a moment ago is remembered although the card has moved to a plain price");
+      // but a bid still on its card and placed again is a bid, dated from now
+      q.rememberPatientCards(bidCard(400,100,60),null);
+      q.patientBidOfferChanged(empty,offerOf("BUYING",400,60,4,0));
+      late.addAndGet(2*hour);
+      q.patientBidOfferChanged(offerOf("BUYING",400,60,4,0),offerOf("CANCELLED_BUY",400,60,4,0));
+      check(lateSm.active().contains(400),"a real bid still rests its item");
+    }
+    clock.addAndGet(5*hour);
+    check(sm.active().contains(100),"it rests longer than a Skip's four hours");
+    clock.addAndGet(18*hour);
+    check(sm.active().contains(100),"still resting at 23 hours");
+    clock.addAndGet(2*hour);
+    check(!sm.active().contains(100),"and back after a day");
+    // the further card's bid counts the same; a partly filled one does not rest
+    p.patientBidOfferChanged(empty,offerOf("BUYING",200,150,4,0));
+    check(memory.holds(200,150),"a bid placed from a further card is remembered too");
+    clock.addAndGet(2*hour);
+    p.patientBidOfferChanged(offerOf("BUYING",200,150,4,1),offerOf("CANCELLED_BUY",200,150,4,1));
+    check(!sm.active().contains(200),"a bid that filled anything is not set aside");
+    check(!memory.holds(200,150),"and is forgotten all the same");
+    // bought in full: no rest
+    p.patientBidOfferChanged(empty,offerOf("BUYING",200,150,4,0));
+    p.patientBidOfferChanged(offerOf("BUYING",200,150,4,3),offerOf("BOUGHT",200,150,4,4));
+    check(!sm.active().contains(200)&&!memory.holds(200,150),"a bid that bought everything is not set aside");
+    // an offer at the going price, with a card on screen, is not a patient bid
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,100,4,0));
+    check(!memory.holds(100,100)&&!memory.holds(100,80),"a buy at another price is not remembered");
+    p.patientBidOfferChanged(offerOf("BUYING",100,100,4,0),offerOf("CANCELLED_BUY",100,100,4,0));
+    check(!sm.active().contains(100),"and cancelling it sets nothing aside");
+    // an item no card bid on; a sell at the bid's price
+    p.patientBidOfferChanged(empty,offerOf("BUYING",300,80,4,0));
+    p.patientBidOfferChanged(offerOf("BUYING",300,80,4,0),offerOf("CANCELLED_BUY",300,80,4,0));
+    check(!sm.active().contains(300),"an item no card bid on is never set aside");
+    p.patientBidOfferChanged(empty,offerOf("SELLING",100,80,4,0));
+    p.patientBidOfferChanged(offerOf("SELLING",100,80,4,0),offerOf("CANCELLED_SELL",100,80,4,0));
+    check(!sm.active().contains(100)&&!memory.holds(100,80),"a sell at the bid's price is not a patient bid");
+    // collected straight from running, nothing filled (the cancel itself not seen)
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+    clock.addAndGet(hour);
+    p.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),empty);
+    check(sm.active().contains(100),"a bid seen to vanish with nothing filled rests as well");
+    // "show them again" brings it back; a Skip pressed on a resting item does not shorten the rest
+    sm.clear();
+    check(sm.active().isEmpty(),"Show them again ends the rest");
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+    clock.addAndGet(hour);
+    p.patientBidOfferChanged(offerOf("BUYING",100,80,4,0),offerOf("CANCELLED_BUY",100,80,4,0));
+    sm.skip(100);
+    clock.addAndGet(5*hour);
+    check(sm.active().contains(100),"a Skip on a resting item does not shorten its day");
+    // another character: its own list
+    p.patientBidOfferChanged(empty,offerOf("BUYING",200,150,4,0));
+    skips.profile="rsprofile.accountB";bids.profile="rsprofile.accountB";
+    check(!memory.holds(200,150),"one character's bid is not another's");
+    p.patientBidOfferChanged(offerOf("BUYING",200,150,4,0),offerOf("CANCELLED_BUY",200,150,4,0));
+    check(sm.active().isEmpty(),"and nothing is set aside for the other character");
+    skips.profile="rsprofile.accountA";bids.profile="rsprofile.accountA";
+    check(memory.holds(200,150),"the first character's bid is still remembered");
+    clock.addAndGet(PatientBidMemory.KEEP_MILLIS);
+    check(!memory.holds(200,150),"a placement lapses after its keep time");
+    // no profile known: nothing remembered, nothing thrown; a malformed stored value is dropped, not fatal
+    bids.profile=null;
+    p.patientBidOfferChanged(empty,offerOf("BUYING",100,80,4,0));
+    check(!memory.holds(100,80),"with no character known nothing is remembered");
+    check(PatientBidMemory.parse("x,5:6,7:80:99,8:0:5,9:a:b").size()==1,"a malformed entry is dropped, the rest kept");
+    check(EviLivePlugin.PATIENT_BID_REST_MILLIS==24*hour&&SkipMemory.SKIP_MILLIS==4*hour,"a day for an unfilled bid, four hours for a Skip");
+  }
   public static void main(String[] args)throws Exception {
+    patientBidRest();
     // ------------------------------------------------------------- 1. the new keys and their defaults
     EviLiveConfig untouched=new EviLiveConfig(){};
     check(untouched.riskLevelV2()==RiskLevel.LOW,"Everyone must start at Low on the new key, got "+untouched.riskLevelV2());
@@ -572,7 +713,7 @@ public final class EviLiveRiskSkipTest {
     set(p,"suggestionCache",new SuggestionCache());
     set(p,"openItemPriceCache",new OpenItemPriceCache());
     AtomicReference<EviLivePanel> ref=new AtomicReference<>();
-    SwingUtilities.invokeAndWait(()->ref.set(new EviLivePanel(()->{},()->{},()->{},()->{},()->{})));
+    SwingUtilities.invokeAndWait(()->ref.set(new EviLivePanel(()->{},()->{},()->{},()->{},()->{}, () -> { }, () -> { }, level -> { })));
     set(p,"panel",ref.get());
     set(p,"answers",(AnswerSource)q->"{\"suggestion\":null}");
     poll.invoke(p,1L);

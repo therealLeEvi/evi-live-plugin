@@ -131,16 +131,13 @@ public final class EviLiveSidebarLinesTest {
       check(String.format("%,d", 1396000).equals("1.396.000"), "setup: the default locale must group with dots for this test to mean anything");
       totalCost();
       highWithNoLimit();
-      importLinePanel();
-      importLineJournal();
-      importLineWiring();
+      journalLinePanel();
     } finally {
       Locale.setDefault(saved);
     }
     System.out.println("PASS: sidebar lines (" + checks + " checks): every BUY card's total cost (\"Total 1,396,000 gp\", long arithmetic past 2^31,"
       + " en-US grouping under a Dutch locale, on the card, the paragraph and the extra positions; never on a sell; nothing when unknown or past a long);"
-      + " High with \"No limit\" named on the risk line, updated at once from the settings (a real ConfigManager) and the buttons; and the import line"
-      + " shown only while the import is on and its file missing, gone once imported or switched off, per account, from the journal's own thread");
+      + " High with \"No limit\" named on the risk line, updated at once from the settings (a real ConfigManager) and the buttons; and the journal's line under the offers");
   }
 
   // ------------------------------------------------------------------------------------------- 2. total cost
@@ -286,337 +283,31 @@ public final class EviLiveSidebarLinesTest {
 
   // ------------------------------------------------------------------------------------------ 1. import line
 
-  static void importLinePanel() throws Exception {
+  static final String FULL = "This character's trade record is 84% full.";
+
+  static void journalLinePanel() throws Exception {
     EviLivePanel panel = panel(r -> { });
-    JTextArea note = panel.importNote;
-    check(!note.isVisible() && note.getText().isEmpty(), "the import line starts hidden and empty");
+    JTextArea note = panel.journalNote;
+    check(!note.isVisible() && note.getText().isEmpty(), "the journal line starts hidden and empty");
     check(note.getCaret() instanceof DefaultCaret && ((DefaultCaret) note.getCaret()).getUpdatePolicy() == DefaultCaret.NEVER_UPDATE,
-      "the import line must pin its caret, or every update drags the sidebar");
-    panel.importNotice(PluginJournal.IMPORT_MISSING_NOTICE);
+      "the journal line must pin its caret, or every update drags the sidebar");
+    panel.journalNotice(FULL);
     edt();
-    check(note.isVisible() && PluginJournal.IMPORT_MISSING_NOTICE.equals(note.getText()), "shown: " + note.getText());
+    check(note.isVisible() && FULL.equals(note.getText()), "shown: " + note.getText());
     EviTheme.Palette p = EviTheme.palette();
-    check(note.getForeground().equals(p.text), "the import line is plain text, never a warning colour: " + note.getForeground());
-    panel.importNotice(null);
+    check(note.getForeground().equals(p.text), "the journal line is plain text, never a warning colour: " + note.getForeground());
+    panel.journalNotice(null);
     edt();
     check(!note.isVisible() && note.getText().isEmpty(), "null must hide and clear it");
-    panel.importNotice(PluginJournal.IMPORT_MISSING_NOTICE);
-    panel.importNotice("");
+    panel.journalNotice(FULL);
+    panel.journalNotice("");
     edt();
     check(!note.isVisible(), "an empty text hides it too");
     // The folder's name comes from ONE constant (Phase 7 renames it with the internalName): the words follow it, and the
     // constant must name the folder RuneLite actually uses, i.e. agree with @PluginDescriptor's internalName.
-    check(("Import is on, but no file was found at " + PluginFolder.PATH + "/import/events.jsonl.").equals(PluginJournal.IMPORT_MISSING_NOTICE),
-      "the exact words: " + PluginJournal.IMPORT_MISSING_NOTICE);
     check(PluginFolder.PATH.equals(".runelite/plugin-data/" + PluginFolder.INTERNAL_NAME), "the data folder's path: " + PluginFolder.PATH);
     check(PluginFolder.INTERNAL_NAME.equals(EviLivePlugin.class.getAnnotation(net.runelite.client.plugins.PluginDescriptor.class).internalName()),
       "PluginFolder.INTERNAL_NAME must equal @PluginDescriptor's internalName, or every sentence names a folder RuneLite does not use");
-    try {
-      String described = EviLiveConfig.class.getMethod("importBridgeHistory").getAnnotation(net.runelite.client.config.ConfigItem.class).description();
-      check(("Copies once: " + PluginFolder.PATH + "/import/events.jsonl and preferences.json. Off: reads nothing.").equals(described),
-        "the import setting's tooltip names the data folder from the one constant: " + described);
-    } catch (NoSuchMethodException e) {
-      throw new AssertionError("no importBridgeHistory setting", e);
-    }
   }
 
-  /** One packet of eight empty slots for {@code account}, as the plugin builds it. */
-  static String packet(String account, String session, long seq, long ts) {
-    JsonObject p = new JsonObject();
-    p.addProperty("version", 1);
-    p.addProperty("session", session);
-    p.addProperty("account", account);
-    p.addProperty("seq", seq);
-    p.addProperty("ts", ts);
-    p.addProperty("loggedIn", true);
-    JsonArray offers = new JsonArray();
-    for (int i = 0; i < 8; i++) {
-      JsonObject o = new JsonObject();
-      o.addProperty("slot", i);
-      o.addProperty("itemId", 0);
-      o.addProperty("total", 0);
-      o.addProperty("filled", 0);
-      o.addProperty("price", 0);
-      o.addProperty("spent", 0);
-      o.addProperty("offerId", session + "-e" + i);
-      o.addProperty("state", "EMPTY");
-      o.addProperty("name", "");
-      o.addProperty("knownStart", false);
-      o.addProperty("ticksToFill", -1);
-      offers.add(o);
-    }
-    p.add("offers", offers);
-    return p.toString();
-  }
-
-  /** A one-line bridge journal holding a logged-out packet of {@code account}: enough to import. */
-  static void writeImportFile(Filepath root, String account) throws Exception {
-    Filepath d = root.joinSegment(PluginJournal.IMPORT_DIR);
-    d.createDirectories();
-    String line = "{\"type\":\"packet\",\"received\":" + (T0 - 100) + ",\"packet\":{\"version\":1,\"session\":\"bridge-1\",\"account\":\"" + account
-      + "\",\"seq\":1,\"ts\":" + (T0 - 200) + ",\"loggedIn\":false,\"offers\":[]}}";
-    d.joinSegment(PluginJournal.IMPORT_FILE).write((line + "\n").getBytes(StandardCharsets.UTF_8));
-  }
-
-  static final class Notices {
-    final List<String> seen = Collections.synchronizedList(new ArrayList<>());
-    final List<String> threads = Collections.synchronizedList(new ArrayList<>());
-
-    void accept(String s) {
-      seen.add(s);
-      threads.add(Thread.currentThread().getName());
-    }
-
-    List<String> list() {
-      synchronized (seen) {
-        return new ArrayList<>(seen);
-      }
-    }
-  }
-
-  static PluginJournal journal(Filepath root, AtomicBoolean enabled, Notices n) {
-    PluginJournal j = new PluginJournal(root, () -> T0 + 1000, s -> new JsonParser().parse(s), enabled::get, m -> { });
-    j.onImportNotice(n::accept);
-    j.start();
-    return j;
-  }
-
-  static void importLineJournal() throws Exception {
-    final String M = PluginJournal.IMPORT_MISSING_NOTICE;
-    // (a) On, no file: shown once (not again at every packet), then the file arrives: imported, and hidden.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      AtomicBoolean on = new AtomicBoolean(true);
-      Notices n = new Notices();
-      PluginJournal j = journal(root, on, n);
-      check(j.awaitIdle(30000) && n.list().isEmpty(), "nothing is said before the first packet names an account: " + n.list());
-      j.offerPacket(packet(ACCOUNT, "s1", 1, T0));
-      j.offerPacket(packet(ACCOUNT, "s1", 2, T0 + 1));
-      check(j.awaitIdle(30000) && n.list().equals(Collections.singletonList(M)), "on with no file: shown exactly once: " + n.list());
-      writeImportFile(root, ACCOUNT);
-      j.offerPacket(packet(ACCOUNT, "s1", 3, T0 + 2));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(M, null)), "the file arrived and was imported: the line must go: " + n.list());
-      check(root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("imported-" + ACCOUNT + ".jsonl").exists(), "setup: the import ran");
-      // Imported, and then the player tidies the import file away: the line must NOT come back.
-      root.joinSegment(PluginJournal.IMPORT_DIR).joinSegment(PluginJournal.IMPORT_FILE).delete();
-      j.offerPacket(packet(ACCOUNT, "s1", 4, T0 + 3));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(M, null)), "once imported, a removed import file must not bring the line back: " + n.list());
-      // Switched off and on again: the account is still imported, so nothing to say either way.
-      on.set(false);
-      j.importRequested();
-      on.set(true);
-      j.importRequested();
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(M, null)), "an imported account never shows the line: " + n.list());
-      // Another account on the same machine, not imported, with no file: the line is about it.
-      j.offerPacket(packet(OTHER, "s2", 1, T0 + 4));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(M, null, M)), "another account still waiting for a file: shown for it: " + n.list());
-      j.offerPacket(packet(ACCOUNT, "s1", 5, T0 + 5));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(M, null, M, null)), "back on the imported account: hidden: " + n.list());
-      for (String t : n.threads) check(PluginJournal.THREAD_NAME.equals(t), "the line must be decided on the journal's thread, not '" + t + "'");
-      j.shutdown();
-      check(j.awaitIdle(30000), "drain");
-      root.deleteRecursively();
-    }
-    // (b) Off: never shown, file or no file. Switched on with no packet in between: shown AT ONCE; off: gone at once.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      AtomicBoolean on = new AtomicBoolean(false);
-      Notices n = new Notices();
-      PluginJournal j = journal(root, on, n);
-      j.offerPacket(packet(ACCOUNT, "s1", 1, T0));
-      j.offerPacket(packet(ACCOUNT, "s1", 2, T0 + 1));
-      check(j.awaitIdle(30000) && n.list().equals(Collections.singletonList((String) null)), "off with no file: never shown: " + n.list());
-      on.set(true);
-      j.importRequested();
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(null, M)), "switched on: shown at once, before any packet: " + n.list());
-      on.set(false);
-      j.importRequested();
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(null, M, null)), "switched off: gone at once: " + n.list());
-      j.offerPacket(packet(ACCOUNT, "s1", 3, T0 + 2));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(null, M, null)), "still off: nothing new at the next packet: " + n.list());
-      j.shutdown();
-      check(j.awaitIdle(30000), "drain");
-      root.deleteRecursively();
-    }
-    // (c) Already imported on disk -- the imported file alone (no counts marker), or the marker alone -- with the
-    //     setting on and no import file: never shown. The line must not ask for a file the account no longer needs.
-    for (String present : new String[]{"imported-" + ACCOUNT + ".jsonl", "import-done-" + ACCOUNT + ".json"}) {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      Filepath dir = root.joinSegment(PluginJournal.JOURNAL_DIR);
-      dir.createDirectories();
-      dir.joinSegment(present).write((present.startsWith("imported") ? "" : "{}\n").getBytes(StandardCharsets.UTF_8));
-      AtomicBoolean on = new AtomicBoolean(true);
-      Notices n = new Notices();
-      PluginJournal j = journal(root, on, n);
-      j.offerPacket(packet(ACCOUNT, "s1", 1, T0));
-      j.importRequested();
-      j.offerPacket(packet(ACCOUNT, "s1", 2, T0 + 1));
-      check(j.awaitIdle(30000) && !n.list().contains(M), "with only " + present + " on disk the account is imported: the line must never show: " + n.list());
-      j.shutdown();
-      check(j.awaitIdle(30000), "drain");
-      root.deleteRecursively();
-    }
-    // (d) Two accounts, one imported (its marker on disk) and one still waiting for a file. A settings change decides
-    //     the line for the account of the LAST packet, not the first one the journal saw -- run in both orders, so a
-    //     journal stuck on either account fails. Each step waits for the journal, so the setting it reads is the one set.
-    for (boolean importedFirst : new boolean[]{true, false}) {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      Filepath dir = root.joinSegment(PluginJournal.JOURNAL_DIR);
-      dir.createDirectories();
-      dir.joinSegment("import-done-" + ACCOUNT + ".json").write("{}\n".getBytes(StandardCharsets.UTF_8));
-      AtomicBoolean on = new AtomicBoolean(true);
-      Notices n = new Notices();
-      PluginJournal j = journal(root, on, n);
-      String first = importedFirst ? ACCOUNT : OTHER, second = importedFirst ? OTHER : ACCOUNT;
-      String forFirst = importedFirst ? null : M, forSecond = importedFirst ? M : null;
-      int seq = 1;
-      j.offerPacket(packet(first, "s-" + first.substring(0, 2), seq++, T0));
-      j.offerPacket(packet(second, "s-" + second.substring(0, 2), seq++, T0 + 1));
-      check(j.awaitIdle(30000) && n.list().equals(Arrays.asList(forFirst, forSecond)), "setup, " + first.substring(0, 2) + " then " + second.substring(0, 2) + ": " + n.list());
-      on.set(false);
-      j.importRequested();
-      check(j.awaitIdle(30000), "drain");
-      on.set(true);
-      j.importRequested();
-      check(j.awaitIdle(30000), "drain");
-      // The last packet was the second account's, so switching off and on ends on ITS answer: off hides the line
-      // (sent only if it was showing), on brings back the second account's line -- never the first account's.
-      List<String> want = new ArrayList<>(Arrays.asList(forFirst, forSecond));
-      if (forSecond != null) want.addAll(Arrays.asList(null, M));
-      check(n.list().equals(want), "off then on after " + second.substring(0, 2) + "'s packet must decide for " + second.substring(0, 2)
-        + " (" + (forSecond == null ? "hidden" : "shown") + "): " + n.list());
-      // And back to the first account: its packet moves the line, and a settings change now speaks for IT.
-      j.offerPacket(packet(first, "s-" + first.substring(0, 2), seq++, T0 + 2));
-      check(j.awaitIdle(30000), "drain");
-      if (!java.util.Objects.equals(want.get(want.size() - 1), forFirst)) want.add(forFirst);
-      on.set(false);
-      j.importRequested();
-      check(j.awaitIdle(30000), "drain");
-      if (want.get(want.size() - 1) != null) want.add(null);
-      on.set(true);
-      j.importRequested();
-      check(j.awaitIdle(30000), "drain");
-      if (forFirst != null) want.add(M);
-      check(n.list().equals(want), "off then on after " + first.substring(0, 2) + "'s packet must decide for " + first.substring(0, 2)
-        + " (" + (forFirst == null ? "hidden" : "shown") + "): " + n.list() + ", wanted " + want);
-      // The literal sequences, so the bookkeeping above cannot drift into agreeing with a wrong journal.
-      List<String> literal = importedFirst ? Arrays.asList(null, M, null, M, null) : Arrays.asList(M, null, M, null, M);
-      check(n.list().equals(literal), "the full sequence, " + (importedFirst ? "imported account first" : "waiting account first") + ": " + n.list());
-      j.shutdown();
-      check(j.awaitIdle(30000), "drain");
-      root.deleteRecursively();
-    }
-  }
-
-  /** A plugin with the journal started on {@code root} through startJournal(), its panel and the import setting read from {@code on}. */
-  static final class Wired {
-    final EviLivePlugin plugin = new EviLivePlugin();
-    final EviLivePanel panel;
-    final PluginJournal journal;
-
-    Wired(Filepath root, AtomicBoolean on) throws Exception {
-      set(plugin, "gson", new Gson());
-      set(plugin, "config", new EviLiveConfig() {
-        public boolean importBridgeHistory() {
-          return on.get();
-        }
-      });
-      panel = panel(r -> { });
-      set(plugin, "panel", panel);
-      Method start = EviLivePlugin.class.getDeclaredMethod("startJournal", Filepath.class);
-      start.setAccessible(true);
-      start.invoke(plugin, root);
-      journal = (PluginJournal) get(plugin, "journal");
-      check(journal != null, "startJournal() left no journal");
-    }
-
-    void packet(String account, int seq, long ts) throws Exception {
-      journal.offerPacket(EviLiveSidebarLinesTest.packet(account, "s-" + account.substring(0, 2), seq, ts)); // one session per account
-      check(journal.awaitIdle(30000), "drain");
-      edt();
-    }
-
-    void setting(AtomicBoolean on, boolean value) throws Exception {
-      on.set(value);
-      ConfigChanged e = new ConfigChanged();
-      e.setGroup("evilive");
-      e.setKey("importBridgeHistory");
-      e.setNewValue(Boolean.toString(value));
-      plugin.onConfigChanged(e);
-      check(journal.awaitIdle(30000), "drain");
-      edt();
-    }
-
-    boolean shown() {
-      return panel.importNote.isVisible() && PluginJournal.IMPORT_MISSING_NOTICE.equals(panel.importNote.getText());
-    }
-
-    void close(Filepath root) throws Exception {
-      journal.shutdown();
-      check(journal.awaitIdle(30000), "drain");
-      root.deleteRecursively();
-    }
-  }
-
-  /**
-   * The plugin's own wiring (4.0.0, the maintainer's call of 8 Oct 2026: the line is SHOWN): startJournal() relays the journal's
-   * line to the panel and a settings change re-reads it. Shown when the import is on and no file exists; NOT shown when the
-   * setting is off, when the file exists (it is imported), or when the account is already imported. Every case goes through
-   * the real plugin and a real journal, and the shown case is asserted first, so the hidden ones are not vacuous.
-   */
-  static void importLineWiring() throws Exception {
-    // (1) On, no file: shown. Off in the settings panel: gone at once. On again: back at once.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      AtomicBoolean on = new AtomicBoolean(true);
-      Wired w = new Wired(root, on);
-      w.packet(ACCOUNT, 1, T0);
-      check(w.shown(), "import on, no file: the line must be shown: visible=" + w.panel.importNote.isVisible() + " \"" + w.panel.importNote.getText() + "\"");
-      w.setting(on, false);
-      check(!w.panel.importNote.isVisible(), "switching the import OFF must hide the line at once");
-      w.setting(on, true);
-      check(w.shown(), "switching it ON again with no file must show the line at once");
-      w.close(root);
-    }
-    // (2) Off from the start, no file: never shown.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      AtomicBoolean on = new AtomicBoolean(false);
-      Wired w = new Wired(root, on);
-      w.packet(ACCOUNT, 1, T0);
-      w.packet(ACCOUNT, 2, T0 + 1);
-      check(!w.panel.importNote.isVisible(), "import off, no file: the line must not be shown");
-      w.close(root);
-    }
-    // (3) On, and the file exists: it is imported, so nothing is asked for.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      writeImportFile(root, ACCOUNT);
-      AtomicBoolean on = new AtomicBoolean(true);
-      Wired w = new Wired(root, on);
-      w.packet(ACCOUNT, 1, T0);
-      w.packet(ACCOUNT, 2, T0 + 1);
-      check(root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("imported-" + ACCOUNT + ".jsonl").exists(), "setup: the import ran");
-      check(!w.panel.importNote.isVisible(), "import on and the file present: the line must not be shown");
-      w.close(root);
-    }
-    // (4) On, no file, but the account is already imported (its marker on disk): not shown, and not after a settings change.
-    {
-      Filepath root = TestFiles.tempDir("evi-sidebar-test");
-      Filepath dir = root.joinSegment(PluginJournal.JOURNAL_DIR);
-      dir.createDirectories();
-      dir.joinSegment("import-done-" + ACCOUNT + ".json").write("{}\n".getBytes(StandardCharsets.UTF_8));
-      AtomicBoolean on = new AtomicBoolean(true);
-      Wired w = new Wired(root, on);
-      w.packet(ACCOUNT, 1, T0);
-      check(!w.panel.importNote.isVisible(), "an already-imported account must not be asked for a file");
-      w.setting(on, false);
-      w.setting(on, true);
-      check(!w.panel.importNote.isVisible(), "an already-imported account: still not shown after the setting goes off and on");
-      // and another, not imported account on the same machine is asked for its file
-      w.packet(OTHER, 1, T0 + 2);
-      check(w.shown(), "another account with no file: shown for it");
-      w.close(root);
-    }
-  }
 }

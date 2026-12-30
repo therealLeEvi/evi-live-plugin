@@ -1,19 +1,7 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.BuyLimitUsage;
-import com.evi.live.journal.CostBasis;
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.StoreState;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
+import com.evi.live.journal.*;
+import java.util.*;
 
 /**
  * ONE account's slice of the journal, built ONCE per poll: its live offers, its open lots, the cost basis read from them,
@@ -51,15 +39,15 @@ public final class AccountView {
   /** Its live sells still unfilled (SELLING, and CANCELLED_SELL as server.mjs names it -- which can never be live). */
   public final List<Offer> liveSells;
   /** Its live buys still unfilled. */
-  public final List<Offer> liveBuys;
+  final List<Offer> liveBuys;
   /** Its occupied slots ({@code state().occupied}: live offers and finished ones not yet collected), in that order. */
   public final List<Offer> occupied;
   /** Its open lots, in the journal's order. */
-  public final List<FifoMatcher.OpenPosition> positions;
+  final List<FifoMatcher.OpenPosition> positions;
   /** Item id to unit cost from ITS lots only: {@code new Map(positions.map(p => [p.itemId, p.unitCost]))}, a later lot winning. */
   public final Map<Integer, Double> costBasis;
   /** Items it has standing in a SELLING offer (a listed holding is not stated again). */
-  public final Set<Integer> listedItemIds;
+  final Set<Integer> listedItemIds;
   /** Its own buys in the journal (any state), the only input of {@link #buyLimitUsage}. */
   private final List<Offer> ownBuys;
   private final long now;
@@ -91,14 +79,10 @@ public final class AccountView {
   }
 
   /** The server's {@code ownedBy}: a named account, a record, and the same account on it. */
-  static boolean ownedBy(String account, String recordAccount) {
-    return account != null && !account.isEmpty() && account.equals(recordAccount);
-  }
+  static boolean ownedBy(String account, String recordAccount) { return account != null && !account.isEmpty() && account.equals(recordAccount); }
 
   /** The view of a poll that names no account: nothing at all. */
-  public static AccountView nobody() {
-    return new AccountView(null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), 0);
-  }
+  static AccountView nobody() { return new AccountView(null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), 0); }
 
   /**
    * The view for {@code account}, from one {@code store.state(now)} and the journal's offers ({@code store.offers()}, read
@@ -118,9 +102,7 @@ public final class AccountView {
   }
 
   /** True for {@link #nobody()} (and for an account with nothing at all). */
-  public boolean isEmpty() {
-    return active.isEmpty() && occupied.isEmpty() && positions.isEmpty() && ownBuys.isEmpty();
-  }
+  boolean isEmpty() { return active.isEmpty() && occupied.isEmpty() && positions.isEmpty() && ownBuys.isEmpty(); }
 
   // ------------------------------------------------------------------------------------- the suggestion tiers' readings
 
@@ -129,42 +111,34 @@ public final class AccountView {
    * ({@code heldPositions=}; an unconfirmed lot never invents a constraint), against its occupied slots. What it is
    * committed to, and how many sells need a slot they do not already have.
    */
-  public GeSlots.Exposure slotExposure(Set<Integer> confirmedHeld) {
+  GeSlots.Exposure slotExposure(Set<Integer> confirmedHeld) {
     List<FifoMatcher.OpenPosition> confirmed = new ArrayList<>();
     for (FifoMatcher.OpenPosition p : positions) if (confirmedHeld != null && confirmedHeld.contains(p.itemId)) confirmed.add(p);
     return GeSlots.slotExposure(confirmed, occupied, account);
   }
 
   /** hasLiveSellOffer: is this item standing in one of THIS account's live SELLING offers? (Never the journal's ghosts.) */
-  public boolean hasLiveSellOffer(int itemId) {
-    return HoldingTiers.hasLiveSellOffer(active, itemId, account);
-  }
+  boolean hasLiveSellOffer(int itemId) { return HoldingTiers.hasLiveSellOffer(active, itemId, account); }
 
   /**
    * pickPersistentOpenPosition: this account's oldest open lot not on {@code blocklist} and not already listed for sale
    * ({@link #hasLiveSellOffer}), or null.
    */
-  public FifoMatcher.OpenPosition pickPersistentOpenPosition(Set<Integer> blocklist) {
+  FifoMatcher.OpenPosition pickPersistentOpenPosition(Set<Integer> blocklist) {
     return HoldingTiers.pickPersistentOpenPosition(positions, account, blocklist, this::hasLiveSellOffer);
   }
 
   /** heldCostBasis: what this account paid for {@code itemId} still held -- its lots, plus its running buys' filled units. */
-  public CostBasis heldCostBasis(int itemId) {
-    return Prices.heldCostBasis(positions, active, itemId, account);
-  }
+  CostBasis heldCostBasis(int itemId) { return Prices.heldCostBasis(positions, active, itemId, account); }
 
   /** The items of its open lots, ascending, once each ({@code slots.positionItems}). */
-  public List<Integer> positionItems() {
-    return new ArrayList<>(new TreeSet<Integer>(lotItems(false)));
-  }
+  List<Integer> positionItems() { return new ArrayList<>(new TreeSet<Integer>(lotItems(false))); }
 
   /**
    * The items the idle-stock tier must leave to the holding tier: its lots with units left and a known unit cost (only the
    * holding tier can say what was paid for them).
    */
-  public Set<Integer> positionItemsWithCost() {
-    return lotItems(true);
-  }
+  Set<Integer> positionItemsWithCost() { return lotItems(true); }
 
   private Set<Integer> lotItems(boolean withCost) {
     Set<Integer> out = new LinkedHashSet<>();
@@ -177,7 +151,5 @@ public final class AccountView {
    * How much of {@code itemId} THIS account has bought in the GE's four-hour window, at the view's clock (store.mjs
    * {@code buyLimitUsage}, an under-estimate by design). Another account's buys never count: they are not in the view.
    */
-  public BuyLimitUsage buyLimitUsage(int itemId) {
-    return BuyLimitUsage.of(ownBuys, account, itemId, now);
-  }
+  public BuyLimitUsage buyLimitUsage(int itemId) { return BuyLimitUsage.of(ownBuys, account, itemId, now); }
 }

@@ -5,8 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
-import java.util.function.Consumer;
-import java.util.function.ToLongFunction;
+import java.util.function.*;
 import net.runelite.client.util.Filepath;
 
 /**

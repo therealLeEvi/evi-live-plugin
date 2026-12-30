@@ -14,9 +14,7 @@ public enum ForecastPolicy {
   WARN, SKIP;
 
   /** RuneLite's config UI renders enum dropdowns using toString(), so this is the visible label. */
-  @Override public String toString() {
-    return this == SKIP ? "Skip it, rank the next-best instead" : "Warn me, keep the suggestion";
-  }
+  @Override public String toString() { return this == SKIP ? "Skip it, rank the next-best instead" : "Warn me, keep the suggestion"; }
 
   /** The exact ?onForecast= value the bridge expects. */
   String param() { return name().toLowerCase(); }

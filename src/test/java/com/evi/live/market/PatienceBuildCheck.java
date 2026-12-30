@@ -37,7 +37,7 @@ public final class PatienceBuildCheck {
       for (HourBucket b : list) if (!archive.store(b)) throw new AssertionError("the archive refused an hour " + b.ts);
       for (long after : new long[]{0, 1, 3, 30, 47, 49}) {
         long nowMs = (end + after * H + 600) * 1000;
-        Map<Integer, MarketAggregates.PatienceBasis> want = MarketAggregates.patienceBasisAt(list, nowMs);
+        Map<Integer, MarketAggregates.PatienceBasis> want = ListAggregates.patienceBasisAt(list, nowMs);
         Map<Integer, MarketAggregates.PatienceBasis> got = MarketAggregates.build(archive, nowMs).patience;
         if (!want.toString().equals(got.toString()))
           throw new AssertionError("build() patience " + got + " differs from patienceBasisAt " + want + " at newest + " + after + "h");

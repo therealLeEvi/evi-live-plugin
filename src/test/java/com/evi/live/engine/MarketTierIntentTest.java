@@ -5,6 +5,7 @@ import com.evi.live.journal.Store;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.ItemCatalog;
 import com.evi.live.market.LatestPrices;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import com.google.gson.JsonArray;

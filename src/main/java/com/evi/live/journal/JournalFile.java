@@ -1,5 +1,8 @@
 package com.evi.live.journal;
 
+import static com.evi.live.Texts.text;
+import lombok.*;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -8,14 +11,10 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Objects;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.Stream;
 import net.runelite.client.util.Filepath;
 
 /**
@@ -47,7 +46,7 @@ final class JournalFile {
   static final String IMPORTED_PREFIX = "imported-";
   /** store.mjs refuses to append past 100 MB; so does this. */
   static final long MAX_BYTES = 100L * 1024 * 1024;
-  static final String TOO_LARGE = "Journal reached 100 MB. Back up data and contact support before continuing.";
+  static final String TOO_LARGE = text("too-large");
   private static final Pattern NAME = Pattern.compile("events-([a-zA-Z0-9-]{1,80})\\.jsonl");
   private static final Pattern IMPORTED_NAME = Pattern.compile("imported-([a-zA-Z0-9-]{1,80})\\.jsonl");
 
@@ -57,14 +56,10 @@ final class JournalFile {
    * exactly those moments. Null in production.
    */
   static volatile BiConsumer<Filepath, String> appendSeam;
-  /** TEST SEAM: told the target just before writeNew() moves its finished temporary file into place. Null in production. */
-  static volatile Consumer<Filepath> moveSeam;
 
   /** Another process changed the file between this process's reads and its write. */
   static final class ConcurrentWrite extends RuntimeException {
-    ConcurrentWrite(String message) {
-      super(message);
-    }
+    ConcurrentWrite(String message) { super(message); }
   }
 
   /** The file an account's records live in. The account must be a store.mjs id (letters, digits, hyphens). */
@@ -80,14 +75,10 @@ final class JournalFile {
   }
 
   /** The account a journal file belongs to, or null when the name is not a journal file's. */
-  static String accountOf(String fileName) {
-    return match(NAME, fileName);
-  }
+  static String accountOf(String fileName) { return match(NAME, fileName); }
 
   /** The account an imported file belongs to, or null when the name is not an imported file's. */
-  static String importedAccountOf(String fileName) {
-    return match(IMPORTED_NAME, fileName);
-  }
+  static String importedAccountOf(String fileName) { return match(IMPORTED_NAME, fileName); }
 
   private static String match(Pattern p, String fileName) {
     if (fileName == null) return null;
@@ -96,19 +87,15 @@ final class JournalFile {
   }
 
   /** Every events file in {@code dir}, keyed by account, in ascending name order. */
-  static List<String> accounts(Filepath dir) throws IOException {
-    return list(dir, NAME);
-  }
+  static List<String> accounts(Filepath dir) throws IOException { return list(dir, NAME); }
 
   /** Every imported file in {@code dir}, keyed by account, in ascending name order. */
-  static List<String> importedAccounts(Filepath dir) throws IOException {
-    return list(dir, IMPORTED_NAME);
-  }
+  static List<String> importedAccounts(Filepath dir) throws IOException { return list(dir, IMPORTED_NAME); }
 
   private static List<String> list(Filepath dir, Pattern p) throws IOException {
     List<String> out = new ArrayList<>();
     if (!dir.isDirectory()) return out;
-    try (java.util.stream.Stream<Filepath> s = dir.walk(1)) {
+    try (Stream<Filepath> s = dir.walk(1)) {
       s.forEach(f -> {
         String a = f.isFile() ? match(p, f.getFileName()) : null;
         if (a != null) out.add(a);
@@ -118,9 +105,7 @@ final class JournalFile {
     return out;
   }
 
-  static long size(Filepath f) throws IOException {
-    return f.exists() ? f.size() : 0;
-  }
+  static long size(Filepath f) throws IOException { return f.exists() ? f.size() : 0; }
 
   /**
    * The bytes of {@code f} from {@code from} up to and including the LAST newline -- never a partial
@@ -141,6 +126,48 @@ final class JournalFile {
       byte[] b = buf.array();
       int end = lastNewline(b, buf.position());
       return Arrays.copyOf(b, end);
+    }
+  }
+
+  /** What {@link #eachLine} went through: the bytes up to and including the last newline, and that last line itself. */
+  @RequiredArgsConstructor
+  static final class Lines {
+    final long bytes;
+    final byte[] lastLine;
+  }
+
+  /**
+   * Hands {@code sink} every complete, non-empty line of {@code f} in order, holding one block and one line at a time: what
+   * {@link #readComplete} and {@link #lines} give together, without the whole file in memory. A partial trailing line is
+   * never handed over or counted, and nothing written after the file was opened is read. Whatever {@code sink} throws ends it.
+   */
+  static Lines eachLine(Filepath f, Consumer<String> sink) throws IOException {
+    if (!f.exists()) return new Lines(0, new byte[0]);
+    try (FileChannel ch = f.openFileChannel(StandardOpenOption.READ)) {
+      long left = ch.size();
+      long complete = 0;
+      byte[] last = new byte[0];
+      ByteBuffer buf = ByteBuffer.allocate(64 * 1024);
+      var line = new ByteArrayOutputStream(4096);
+      while (left > 0) {
+        buf.clear().limit((int) Math.min(buf.capacity(), left));
+        int n = ch.read(buf);
+        if (n < 0) break;
+        left -= n;
+        byte[] b = buf.array();
+        int from = 0;
+        for (int i = 0; i < n; i++) {
+          if (b[i] != '\n') continue;
+          line.write(b, from, i + 1 - from); // the newline included, as lastLine keeps it
+          from = i + 1;
+          last = line.toByteArray();
+          line.reset();
+          complete += last.length;
+          if (last.length > 1) sink.accept(new String(last, 0, last.length - 1, StandardCharsets.UTF_8));
+        }
+        line.write(b, from, n - from);
+      }
+      return new Lines(complete, last);
     }
   }
 
@@ -187,49 +214,6 @@ final class JournalFile {
       long after = ch.size();
       if (after != before + bytes.length) throw new ConcurrentWrite("journal grew by " + (after - before) + " bytes, expected " + bytes.length);
       return after;
-    }
-  }
-
-  /**
-   * Creates {@code target} holding {@code content}, complete or not at all: written in full to a temporary
-   * file in the same folder (a name no reader lists), forced to disk, then renamed into place.
-   * NEVER over an existing file: when {@code target} exists this throws {@link AlreadyExists} and changes
-   * nothing (see the class comment for why a replace is avoided) -- and that holds when another process
-   * creates {@code target} between the check and the rename, because the rename is asked NOT to replace: a
-   * rename that fails while {@code target} is there is reported as {@link AlreadyExists} too. (ATOMIC_MOVE is
-   * deliberately not used: on Windows it is a move that REPLACES an existing file.) A failure leaves no
-   * temporary file behind.
-   */
-  static void writeNew(Filepath target, byte[] content) throws IOException {
-    if (target.exists()) throw new AlreadyExists(target.getFileName(), null);
-    Filepath tmp = target.getParent().joinSegment(target.getFileName() + ".tmp");
-    tmp.deleteIfExists();
-    try {
-      try (FileChannel ch = tmp.openFileChannel(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-        ByteBuffer buf = ByteBuffer.wrap(content);
-        while (buf.hasRemaining()) ch.write(buf);
-        ch.force(true);
-      }
-      Consumer<Filepath> seam = moveSeam;
-      if (seam != null) seam.accept(target);
-      try {
-        tmp.moveTo(target); // no REPLACE_EXISTING, no ATOMIC_MOVE: an existing target fails the move
-      } catch (IOException e) {
-        if (target.exists()) throw new AlreadyExists(target.getFileName(), e); // created by another writer meanwhile
-        throw e;
-      }
-    } finally {
-      tmp.deleteIfExists();
-    }
-  }
-
-  /**
-   * {@link #writeNew}'s target was already there (before the write, or created by another writer before its rename):
-   * nothing was written. The plugin's own exception, so no java.nio.file exception class is named.
-   */
-  static final class AlreadyExists extends IOException {
-    AlreadyExists(String fileName, IOException cause) {
-      super(fileName + " already exists", cause);
     }
   }
 
@@ -291,28 +275,20 @@ final class JournalFile {
    * that may be tens of megabytes. Its one blind spot -- same length, a restored time and identical ends --
    * is a deliberate forgery, not something a copy, an editor or another client does.
    */
+  @RequiredArgsConstructor
   static final class Fingerprint {
     final long size;
     final FileTime modified;
-    final byte[] head;
-    final byte[] tail;
+    final byte[] head, tail;
 
-    Fingerprint(long size, FileTime modified, byte[] head, byte[] tail) {
-      this.size = size;
-      this.modified = modified;
-      this.head = head;
-      this.tail = tail;
-    }
 
     @Override public boolean equals(Object o) {
       if (!(o instanceof Fingerprint)) return false;
-      Fingerprint f = (Fingerprint) o;
+      var f = (Fingerprint) o;
       return size == f.size && Objects.equals(modified, f.modified) && Arrays.equals(head, f.head) && Arrays.equals(tail, f.tail);
     }
 
-    @Override public int hashCode() {
-      return Objects.hash(size, modified, Arrays.hashCode(head), Arrays.hashCode(tail));
-    }
+    @Override public int hashCode() { return Objects.hash(size, modified, Arrays.hashCode(head), Arrays.hashCode(tail)); }
   }
 
   /** The {@link Fingerprint} of {@code f}; a missing file has size 0, no time and no bytes. */

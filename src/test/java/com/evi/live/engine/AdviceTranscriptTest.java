@@ -8,6 +8,7 @@ import com.evi.live.journal.StoreState;
 import com.evi.live.journal.TranscriptDriver;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.LatestPrices;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import com.google.gson.JsonArray;
@@ -115,7 +116,7 @@ public final class AdviceTranscriptTest {
     }
     JsonArray steps = t.getAsJsonArray("steps");
     // The bridge's crash watch reads the 1h archive (readArchive: ts >= from) and starts with an empty five-minute window.
-    CrashWatch.Watch watch = new CrashWatch.Watch(from -> {
+    CrashDetection.Watch watch = new CrashDetection.Watch(from -> {
       List<HourBucket> out = new ArrayList<>();
       if (archive != null) for (HourBucket b : archive) if (b.ts >= from) out.add(b);
       return out;
@@ -157,7 +158,7 @@ public final class AdviceTranscriptTest {
     return out;
   }
 
-  private static void poll(String where, long at, String query, JsonObject response, Store store, List<Wiki> wiki, CrashWatch.Watch watch,
+  private static void poll(String where, long at, String query, JsonObject response, Store store, List<Wiki> wiki, CrashDetection.Watch watch,
                            List<HourBucket> archive) {
     if (response.get("status").getAsInt() != 200) return;
     JsonObject body = response.getAsJsonObject("body");
@@ -191,7 +192,7 @@ public final class AdviceTranscriptTest {
     in.crashWatch = watch;
     in.now = at;
     // The patient price per item (engine/Patience), from the archive as the bridge's patienceBasisCached reads it, at the REAL pace.
-    java.util.Map<Integer, MarketAggregates.PatienceBasis> patienceBasis = archive == null ? null : MarketAggregates.patienceBasisAt(archive, at);
+    java.util.Map<Integer, MarketAggregates.PatienceBasis> patienceBasis = archive == null ? null : ListAggregates.patienceBasisAt(archive, at);
     LatestPrices quotes = in.marketLatest;
     Double pace = in.targetDurationMinutes;
     in.patience = itemId -> {

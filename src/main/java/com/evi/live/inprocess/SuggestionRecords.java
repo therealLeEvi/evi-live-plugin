@@ -1,21 +1,16 @@
 package com.evi.live.inprocess;
 
+import lombok.*;
 import com.evi.live.engine.Pick;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
+import com.google.gson.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.*;
+import java.util.function.*;
 import net.runelite.client.util.Filepath;
 
 /**
@@ -47,20 +42,15 @@ public final class SuggestionRecords {
   public static final String LOG = "suggestion-log.jsonl";
   public static final String ACCEPTED = "suggestion-accepted.jsonl";
   /** suggestionLog.mjs REPEAT_MS. */
-  public static final long REPEAT_MS = 30L * 60 * 1000;
+  static final long REPEAT_MS = 30L * 60 * 1000;
   static final long LOG_MAX_BYTES = 50L * 1024 * 1024;
   static final long ACCEPTED_MAX_BYTES = 8L * 1024 * 1024;
 
+  @RequiredArgsConstructor
   private static final class Last {
     final String key;
     final long at;
     final String id;
-
-    Last(String key, long at, String id) {
-      this.key = key;
-      this.at = at;
-      this.id = id;
-    }
   }
 
   private final Filepath dir;
@@ -86,7 +76,7 @@ public final class SuggestionRecords {
 
   /** suggestionLog.mjs's repeat key: {@code [itemId, action, source, quantity, buyPrice, sellPrice, demotedIds].join('|')}. */
   static String key(Pick s, List<Pick> demoted) {
-    StringBuilder d = new StringBuilder();
+    var d = new StringBuilder();
     if (demoted != null)
       for (int i = 0; i < demoted.size(); i++) {
         if (i > 0) d.append(',');
@@ -112,7 +102,7 @@ public final class SuggestionRecords {
     if (prev != null && prev.key.equals(k) && now - prev.at < REPEAT_MS) return prev.id;
     String id = makeId(now, s.itemId, seq++);
     last.put(who, new Last(k, now, id));
-    JsonObject e = new JsonObject();
+    var e = new JsonObject();
     e.addProperty("id", id);
     e.addProperty("ts", now);
     if (account == null) e.add("account", JsonNull.INSTANCE);
@@ -124,6 +114,8 @@ public final class SuggestionRecords {
     e.addProperty("quantity", s.quantity);
     e.addProperty("buyPrice", s.buyPrice);
     e.addProperty("sellPrice", s.sellPrice);
+    // The patient bid shown beside the quote, so an offer placed AT the bid can be joined to this row (SuggestionOutcomes).
+    if (s.patientBid != null && s.patientBid.price > 0) e.addProperty("patientBid", s.patientBid.price);
     if (s.breakEvenPrice == null) e.add("breakEvenPrice", JsonNull.INSTANCE);
     else e.addProperty("breakEvenPrice", s.breakEvenPrice);
     if (s.lossIfSoldNow == null) e.add("lossIfSoldNow", JsonNull.INSTANCE);
@@ -145,7 +137,7 @@ public final class SuggestionRecords {
   public synchronized boolean accept(String id, String account, Integer itemId, boolean accepted, long now) {
     if (id == null || id.isEmpty()) return false;
     loadAcceptances();
-    JsonObject r = new JsonObject();
+    var r = new JsonObject();
     r.addProperty("id", id);
     if (account == null) r.add("account", JsonNull.INSTANCE);
     else r.addProperty("account", account);

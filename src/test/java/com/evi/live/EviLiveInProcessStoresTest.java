@@ -86,7 +86,6 @@ public final class EviLiveInProcessStoresTest {
     outcomes();
     blockList();
     keptCount();
-    preferencesImport();
     loginRecordsProfile();
     loginTellsCharacterName();
     pluginInProcess();
@@ -94,7 +93,7 @@ public final class EviLiveInProcessStoresTest {
     System.out.println("PASS: in-process sidebar stores (" + checks + " checks) -- the holding lines' Personal use / Gone: the card's presses for the line's lot"
       + " (the owner's journal), no lot on any other note; suggestion ids identical to the JS log's (repeats, accounts,"
       + " demoted picks, the wrap); acceptances newest-wins and read back after a restart; the outcome join identical to the JS (exact price"
-      + " matched, +-1 gp not); the block list per character; the kept count; the bridge-preferences import; the plugin: Block per character and handed to the engine, Unblock, Reset, Personal use and"
+      + " matched, +-1 gp not); the block list per character; the kept count; the plugin: Block per character and handed to the engine, Unblock, Reset, Personal use and"
       + " Gone in the owner's journal across a restart and not another account's, Took it saved");
   }
 
@@ -316,110 +315,20 @@ public final class EviLiveInProcessStoresTest {
     check(failing.all("p-a").isEmpty() && !failing.block("p-a", 561) && !failing.unblock("p-a", 561),
       "a store that fails: nothing blocked, and the press says it was not saved");
     // the engine's merge: the preferences file's list and the plugin's, as one sorted set; nothing else changes
-    com.evi.live.engine.Engine.Prefs p = new com.evi.live.engine.Engine.Prefs("gear", List.of(4151, 2), 3, true);
+    com.evi.live.engine.Engine.Prefs p = new com.evi.live.engine.Engine.Prefs("gear", List.of(4151, 2), 3, true, false, false);
     com.evi.live.engine.Engine.Prefs merged = EngineFeed.withBlocked(p, List.of(561, 2));
     check(merged.blocked.equals(List.of(2, 561, 4151)) && "gear".equals(merged.focus) && merged.spread == 3 && merged.captureCap,
       "merged into the preferences: " + merged.blocked);
     check(EngineFeed.withBlocked(p, List.of()) == p && EngineFeed.withBlocked(p, null) == p, "nothing blocked by the plugin: the preferences as read");
-  }
-
-  /** A config map for BridgePreferencesImport: "profile.key", or the bare key for the global group. */
-  static BridgePreferencesImport.Config configOf(Map<String, String> m) {
-    return new BridgePreferencesImport.Config() {
-      @Override public String get(String profile, String key) {
-        return m.get(profile == null ? key : profile + "." + key);
-      }
-
-      @Override public void set(String profile, String key, String value) {
-        m.put(profile == null ? key : profile + "." + key, value);
-      }
-    };
-  }
-
-  static void writePrefs(Filepath root, String text) throws Exception {
-    Filepath d = root.joinSegment(com.evi.live.journal.PluginJournal.IMPORT_DIR);
-    d.createDirectories();
-    d.joinSegment(BridgePreferencesImport.FILE).write(text.getBytes(StandardCharsets.UTF_8));
-  }
-
-  /**
-   * THE ONE-TIME IMPORT of the bridge's preferences.json (8 Oct 2026): its blocked items go to EACH character once (the bridge's
-   * list is one for the machine), never again after an Unblock; its profit reset time is taken once, globally, and never over the
-   * plugin's own reset. Off, without a character, without the file, or with an unreadable file: nothing, and no record of an import.
-   */
-  static void preferencesImport() throws Exception {
-    Filepath root = temp("evi-prefs-import");
-    Map<String, String> m = new TreeMap<>();
-    BlockedItems b = new BlockedItems(new MapStore(m));
-    BridgePreferencesImport.Config c = configOf(m);
-    List<String> said = new ArrayList<>();
-    java.util.Set<String> once = new java.util.HashSet<>();
-    try {
-      check(BridgePreferencesImport.run(true, root, "p-a", b, c, null, PARSER, 100, said::add, once) == null && m.isEmpty(), "no file: nothing, and no record");
-      writePrefs(root, "{\"focus\":\"gear\",\"blocked\":[4151,561,-1,\"x\",2.5,561],\"profitSince\":1789000000000,\"spread\":3}");
-      check(BridgePreferencesImport.run(false, root, "p-a", b, c, null, PARSER, 100, said::add, once) == null && m.isEmpty(), "the setting off: nothing read");
-      check(BridgePreferencesImport.run(true, root, null, b, c, null, PARSER, 100, said::add, once) == null && m.isEmpty(), "no character: nothing");
-      b.block("p-a", 2);
-      BridgePreferencesImport.Result r = BridgePreferencesImport.run(true, root, "p-a", b, c, null, PARSER, 100, said::add, once);
-      check(r != null && r.blocksAdded == 2 && b.all("p-a").equals(List.of(2, 561, 4151)), "the bridge's blocks (its own filter) join p-a's own: " + b.all("p-a"));
-      check("100".equals(m.get("p-a." + BridgePreferencesImport.DONE_KEY)), "recorded on the character, with the time: " + m);
-      check(Long.valueOf(1789000000000L).equals(r.profitSince) && "1789000000000".equals(m.get(EviLivePlugin.PROFIT_SINCE_KEY))
-        && "100".equals(m.get(BridgePreferencesImport.PROFIT_DONE_KEY)), "no reset of the plugin's own: the bridge's is taken, once: " + m);
-      check(said.size() == 1 && said.get(0).equals("EVI: imported 2 blocked items from import/preferences.json for this character, and the profit line's reset time"),
-        "the log line: " + said);
-      for (char ch : said.get(0).toCharArray()) check(ch >= 32 && ch < 127, "ASCII only");
-      // UNBLOCK, then the import is never run again for p-a
-      check(b.unblock("p-a", 561) && BridgePreferencesImport.run(true, root, "p-a", b, c, null, PARSER, 200, said::add, once) == null
-        && b.all("p-a").equals(List.of(2, 4151)), "an Unblock is never undone by the import: " + b.all("p-a"));
-      // ANOTHER character takes the same list once; the profit reset is not looked at again
-      m.remove(EviLivePlugin.PROFIT_SINCE_KEY);
-      r = BridgePreferencesImport.run(true, root, "p-b", b, c, null, PARSER, 300, said::add, once);
-      check(r != null && r.blocksAdded == 2 && b.all("p-b").equals(List.of(561, 4151)) && r.profitSince == null && !m.containsKey(EviLivePlugin.PROFIT_SINCE_KEY),
-        "p-b: the blocks, and no second profit reset: " + m);
-      check(said.get(said.size() - 1).equals("EVI: imported 2 blocked items from import/preferences.json for this character"), "said: " + said);
-      // the plugin's OWN reset is never overwritten (a fresh install with one)
-      Map<String, String> m2 = new TreeMap<>();
-      m2.put(EviLivePlugin.PROFIT_SINCE_KEY, "5");
-      r = BridgePreferencesImport.run(true, root, "p-a", new BlockedItems(new MapStore(m2)), configOf(m2), 5L, PARSER, 400, said::add, once);
-      check(r != null && r.profitSince == null && "5".equals(m2.get(EviLivePlugin.PROFIT_SINCE_KEY)) && "400".equals(m2.get(BridgePreferencesImport.PROFIT_DONE_KEY)),
-        "the plugin's own reset stands: " + m2);
-      // a file with no blocks still records the import (one look per character)
-      writePrefs(root, "{\"profitSince\":null}");
-      r = BridgePreferencesImport.run(true, root, "p-c", b, c, null, PARSER, 500, said::add, once);
-      check(r != null && r.blocksAdded == 0 && "500".equals(m.get("p-c." + BridgePreferencesImport.DONE_KEY)) && b.all("p-c").isEmpty(), "no blocks: recorded, nothing added");
-      // UNREADABLE: logged once a session, not recorded, imported once corrected
-      writePrefs(root, "{not json");
-      int before = said.size();
-      check(BridgePreferencesImport.run(true, root, "p-d", b, c, null, PARSER, 600, said::add, once) == null
-        && BridgePreferencesImport.run(true, root, "p-d", b, c, null, PARSER, 601, said::add, once) == null, "unreadable: nothing");
-      check(said.size() == before + 1 && said.get(before).startsWith("EVI: import/preferences.json could not be read, so no blocked items were imported"),
-        "logged once: " + said.subList(before, said.size()));
-      check(!m.containsKey("p-d." + BridgePreferencesImport.DONE_KEY), "not recorded as imported");
-      writePrefs(root, "{\"blocked\":[565]}");
-      check(BridgePreferencesImport.run(true, root, "p-d", b, c, null, PARSER, 700, said::add, once) != null && b.all("p-d").equals(List.of(565)), "a corrected copy imports");
-      // a list that cannot be saved is not recorded either (tried again at the next poll)
-      BlockedItems failing = new BlockedItems(new BlockedItems.Store() {
-        @Override public String read(String profile) {
-          return null;
-        }
-
-        @Override public void write(String profile, String value) {
-          throw new IllegalStateException("unwritable");
-        }
-      });
-      check(BridgePreferencesImport.run(true, root, "p-e", failing, c, null, PARSER, 800, said::add, once) == null && !m.containsKey("p-e." + BridgePreferencesImport.DONE_KEY),
-        "not saved: not recorded");
-    } finally {
-      root.deleteRecursively();
-    }
+    com.evi.live.engine.Engine.Prefs opted = EngineFeed.withBlocked(new com.evi.live.engine.Engine.Prefs("any", List.of(), 5, false, true, true), List.of(561));
+    check(opted.gearHalfTax && opted.biggerShare40 && !merged.gearHalfTax && !merged.biggerShare40, "the opt-in switches survive the merge, and are not invented by it");
   }
 
   static final String LATEST = "{\"data\":{\"554\":{\"high\":6,\"highTime\":1,\"low\":5,\"lowTime\":1},\"4151\":{\"high\":1560000,\"highTime\":1,\"low\":1500000,\"lowTime\":1}}}";
   static final String MAPPING = "[{\"id\":554,\"name\":\"Fire rune\",\"members\":false,\"limit\":25000},{\"id\":4151,\"name\":\"Abyssal whip\",\"members\":true,\"limit\":70}]";
 
   static EngineFeed.MarketSource tiny() throws Exception {
-    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), 1_000, null, ItemCatalog.parse(MAPPING), null, null, Long.MIN_VALUE,
-      InProcessEngine.BASIS_HOURS, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, false, InProcessEngine.BASIS_HOURS);
+    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), 1_000, null, ItemCatalog.parse(MAPPING), null, null, null, null, Long.MIN_VALUE, InProcessEngine.BASIS_HOURS, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, false, InProcessEngine.BASIS_HOURS);
     return new EngineFeed.MarketSource() {
       @Override public EngineFeed.Market market(long nowMs) {
         return m;
@@ -433,9 +342,9 @@ public final class EviLiveInProcessStoresTest {
 
   static void keptCount() throws Exception {
     Filepath root = temp("evi-kept");
-    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, () -> false, m -> { });
+    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, m -> { });
     journal.start();
-    InProcessEngine e = new InProcessEngine(root, EngineFeed.journalOf(() -> journal), tiny(), PARSER, m -> { }, () -> false, () -> null);
+    InProcessEngine e = new InProcessEngine(root, EngineFeed.journalOf(() -> journal), tiny(), PARSER, m -> { }, () -> false, () -> null, null, account -> java.util.Collections.emptyList(), null);
     try {
       long t = 1_000_000L;
       InProcessEngine.Answer a = e.request("includeInventory=1&inventory=4151:3,554:9000", t).get(30, TimeUnit.SECONDS);
@@ -527,12 +436,9 @@ public final class EviLiveInProcessStoresTest {
       Filepath jroot = temp("evi-stores-names");
       call(p, "startJournal", new Class<?>[]{Filepath.class}, jroot);
       PluginJournal j = (PluginJournal) get(p, "journal");
-      check((Boolean) get(j, "namesExpected"), mode + ": the journal is told names will come");
-      check(((java.util.function.BooleanSupplier) get(j, "importItemMarks")).getAsBoolean(), mode + ": the import takes the bridge's item marks");
-      Map<String, String> told = (Map<String, String>) get(j, "characterNames");
       ticks(p);
       String acct = (String) get(p, "account");
-      check(acct != null && told.isEmpty(), mode + ": no local player yet: no name told");
+      check(acct != null && get(p, "knownName") == null, mode + ": no local player yet: no name told");
       name[0] = "Ash\u00a0Fen";
       for (int i = 0; i < 15; i++) {
         try {
@@ -542,7 +448,7 @@ public final class EviLiveInProcessStoresTest {
         }
       }
       // the stand-in answers no offers, so the login never completes and the account is worked out again on each tick
-      check("Ash\u00a0Fen".equals(told.get((String) get(p, "account"))), mode + ": the name is told for the account worked out: " + told);
+      check("Ash\u00a0Fen".equals(get(p, "knownName")) && get(p, "account").equals(get(p, "knownNameAccount")), mode + ": the name is known for the account worked out");
       call(p, "stopJournal", new Class<?>[0]);
       j.awaitIdle(30_000);
       jroot.deleteRecursively();
@@ -583,6 +489,17 @@ public final class EviLiveInProcessStoresTest {
     profileKey.set(cm, "rsprofile.cccc");
     cm.setConfiguration("evilive", "rsprofile.cccc", BlockedItems.CONFIG_KEY, "4151");
     cm.setConfiguration("evilive", "rsprofile.dddd", BlockedItems.CONFIG_KEY, "565");
+    // a world with its own Grand Exchange is known from the FIRST tick, not from the fifth: a poll in between would suggest main-game trades
+    EviLivePlugin deadman = loginPlugin(cm);
+    net.runelite.api.Client ordinary = standInClient();
+    set(deadman, "client", java.lang.reflect.Proxy.newProxyInstance(EviLivePlugin.class.getClassLoader(), new Class<?>[]{net.runelite.api.Client.class},
+      (proxy, m, args) -> m.getName().equals("getWorldType") ? java.util.EnumSet.of(net.runelite.api.WorldType.DEADMAN) : m.invoke(ordinary, args)));
+    try {
+      call(deadman, "onGameTick", new Class<?>[]{net.runelite.api.events.GameTick.class}, (Object) null);
+    } catch (java.lang.reflect.InvocationTargetException e) {
+      // a part of the tick this stand-in client cannot answer
+    }
+    check(get(deadman, "account") == null && (Boolean) get(deadman, "separateEconomy"), "one tick into a Deadman world, before the login is read, it is already known as one");
     EviLivePlugin p = loginPlugin(cm);
     check(p.blockedFor(null).isEmpty() && p.blockedFor("").isEmpty(), "no character ever logged in: no list before login");
     ticks(p);
@@ -695,7 +612,7 @@ public final class EviLiveInProcessStoresTest {
       set(p, "suggestionCache", new SuggestionCache());
       set(p, "openItemPriceCache", new OpenItemPriceCache());
       set(p, "sender", sender);
-      SwingUtilities.invokeAndWait(() -> panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
+      SwingUtilities.invokeAndWait(() -> panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
       set(p, "panel", panel);
     }
 
@@ -801,7 +718,7 @@ public final class EviLiveInProcessStoresTest {
     profileKey.set(cm, "rsprofile.aaaa");
     Filepath root = temp("evi-stores-plugin");
     long t0 = System.currentTimeMillis();
-    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, () -> false, m -> { });
+    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, m -> { });
     journal.start();
     // two accounts' journals: acct-a with the transcript's Nature and Blood buys held; acct-b with the same buys under its own ids
     for (String pk : packets("sidebar-marks-persist", "held-nat", "acct-a", "sess-a1", "a1")) journal.offerPacket(pk);
@@ -975,7 +892,7 @@ public final class EviLiveInProcessStoresTest {
     }
 
     // A RESTART: a new plugin instance, the same ConfigManager and folder, a new journal
-    PluginJournal again = new PluginJournal(root, System::currentTimeMillis, PARSER, () -> false, m -> { });
+    PluginJournal again = new PluginJournal(root, System::currentTimeMillis, PARSER, m -> { });
     again.start(journal);
     Rig rig2 = new Rig(cm);
     try {
@@ -991,29 +908,6 @@ public final class EviLiveInProcessStoresTest {
       ((Map<String, String>) get(p2, "accountProfiles")).put("acct-b", "rsprofile.bbbb");
       check(new ArrayList<>(handed.apply("acct-a")).equals(List.of(4151)) && new ArrayList<>(handed.apply("acct-b")).equals(List.of(565)),
         "each character's blocks survive a new plugin instance: " + handed.apply("acct-a") + " / " + handed.apply("acct-b"));
-      // THE IMPORT through the plugin (the setting on): the bridge's blocks join acct-a's own, once; the plugin's Reset stands
-      set(p2, "config", new EviLiveConfig() {
-        public boolean importBridgeHistory() {
-          return true;
-        }
-      });
-      writePrefs(root, "{\"blocked\":[561,4151],\"profitSince\":5}");
-      String ownReset = cm.getConfiguration("evilive", EviLivePlugin.PROFIT_SINCE_KEY);
-      call(p2, "importBridgePreferences", new Class<?>[0]);
-      check(new ArrayList<>(handed.apply("acct-a")).equals(List.of(561, 4151)) && new ArrayList<>(handed.apply("acct-b")).equals(List.of(565)),
-        "imported for the character logged in (acct-a) only: " + handed.apply("acct-a") + " / " + handed.apply("acct-b"));
-      check(cm.getConfiguration("evilive", "rsprofile.aaaa", BridgePreferencesImport.DONE_KEY) != null, "recorded on acct-a's profile");
-      check(ownReset.equals(cm.getConfiguration("evilive", EviLivePlugin.PROFIT_SINCE_KEY)) && ownReset.equals(String.valueOf(get(p2, "inProcessProfitSince"))),
-        "the plugin's own Reset is not overwritten by the bridge's");
-      unblock(p2, 561);
-      call(p2, "importBridgePreferences", new Class<?>[0]);
-      check(new ArrayList<>(handed.apply("acct-a")).equals(List.of(4151)), "never imported again after an Unblock: " + handed.apply("acct-a"));
-      set(p2, "account", "acct-b");
-      profileKey.set(cm, "rsprofile.bbbb");
-      call(p2, "importBridgePreferences", new Class<?>[0]);
-      check(new ArrayList<>(handed.apply("acct-b")).equals(List.of(561, 565, 4151)), "and once for acct-b: " + handed.apply("acct-b"));
-      set(p2, "account", "acct-a");
-      profileKey.set(cm, "rsprofile.aaaa");
       // THE WIRING: the panel startUp builds says where Block is undone and sends Unblock to the plugin; the journal startUp
       // starts takes the bridge's item marks with an import
       EviLivePanel[] built = new EviLivePanel[1];
@@ -1027,7 +921,6 @@ public final class EviLiveInProcessStoresTest {
       Filepath jroot = temp("evi-stores-journal");
       call(p2, "startJournal", new Class<?>[]{Filepath.class}, jroot);
       PluginJournal startedJournal = (PluginJournal) get(p2, "journal");
-      check(((java.util.function.BooleanSupplier) get(startedJournal, "importItemMarks")).getAsBoolean(), "IN_PROCESS: the import takes the bridge's item marks");
       call(p2, "stopJournal", new Class<?>[0]);
       startedJournal.awaitIdle(30_000);
       jroot.deleteRecursively();
@@ -1095,7 +988,7 @@ public final class EviLiveInProcessStoresTest {
     profileKey.setAccessible(true);
     profileKey.set(cm, "rsprofile.aaaa");
     Filepath root = temp("evi-stores-lines-ip");
-    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, () -> false, m -> { });
+    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, PARSER, m -> { });
     journal.start();
     for (String pk : packets("sidebar-marks-persist", "held-nat", "acct-a", "sess-a1", "a1")) journal.offerPacket(pk);
     for (String pk : packets("sidebar-marks-persist", "held-nat", "acct-b", "sess-b1", "b1")) journal.offerPacket(pk);
@@ -1135,9 +1028,9 @@ public final class EviLiveInProcessStoresTest {
       String fileBefore = fileText(dir.joinSegment("events-acct-a.jsonl"));
       Set<Integer> skippedBefore = new HashSet<>((Set<Integer>) get(p, "skippedItemIds"));
       String shown = ((JTextArea) get(rig.panel, "suggestion")).getText();
-      String said = rig.pressLine("holdingLinePersonalUse", new EviLivePlugin.AdviceCard("info", "Holding", "Test item", "f", "m", 4153, null));
+      String said = rig.pressLine("holdingLinePersonalUse", new EviLivePlugin.AdviceCard("info", "Holding", "Test item", "f", "m", 4153, null,null,null));
       String shown2 = ((JTextArea) get(rig.panel, "suggestion")).getText();
-      String said2 = rig.pressLine("holdingLineGone", new EviLivePlugin.AdviceCard("info", "Holding", "Test item", "f", "m", 4153, ""));
+      String said2 = rig.pressLine("holdingLineGone", new EviLivePlugin.AdviceCard("info", "Holding", "Test item", "f", "m", 4153, "",null,null));
       journal.awaitIdle(30_000);
       check(fileText(dir.joinSegment("events-acct-a.jsonl")).equals(fileBefore) && state(journal).personalUseItems.isEmpty(), "a line with no lot journals nothing");
       check(skippedBefore.equals(get(p, "skippedItemIds")) && said.equals(shown) && said2.equals(shown2), "...sets nothing aside and says nothing: " + said + " / " + said2);

@@ -1,14 +1,10 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.Tax;
-import com.evi.live.market.HourBucket;
-import com.evi.live.market.LatestPrices;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
+import com.evi.live.market.*;
+import java.util.*;
 
 /**
  * "Here is what you are holding." -- every tracked position, always, WHATEVER THE PROFIT SETTING (bridge/holdingsAdvice.mjs
@@ -29,37 +25,20 @@ public final class HoldingsAdvice {
   private HoldingsAdvice() {}
 
   /** MAX_LINES: so thirty holdings are not a wall of text; the most valuable first. */
-  public static final int MAX_LINES = 5;
+  static final int MAX_LINES = 5;
 
   /**
    * One open position: {itemId, item, remaining, unitCost}; NaN for what the caller did not have. {@code endedUnseenPrice}:
    * the price of a sell listing of it that ENDED while EVI was not watching (the position's endedUnseen mark), null for none.
    */
-  public static final class Position {
+  @RequiredArgsConstructor
+  static final class Position {
     public final Integer itemId;
     public final String item;
-    public final double remaining;
-    public final double unitCost;
-    public final Double endedUnseenPrice;
+    public final double remaining, unitCost;
+    final Double endedUnseenPrice;
     /** The lot's buy offer id (8 Oct 2026): carried onto its line for the sidebar's line menu; null or empty: no key. */
     public final String buyId;
-
-    public Position(Integer itemId, String item, double remaining, double unitCost) {
-      this(itemId, item, remaining, unitCost, null);
-    }
-
-    public Position(Integer itemId, String item, double remaining, double unitCost, Double endedUnseenPrice) {
-      this(itemId, item, remaining, unitCost, endedUnseenPrice, null);
-    }
-
-    public Position(Integer itemId, String item, double remaining, double unitCost, Double endedUnseenPrice, String buyId) {
-      this.itemId = itemId;
-      this.item = item;
-      this.remaining = remaining;
-      this.unitCost = unitCost;
-      this.endedUnseenPrice = endedUnseenPrice;
-      this.buyId = buyId;
-    }
   }
 
   /**
@@ -76,7 +55,7 @@ public final class HoldingsAdvice {
     List<Double> sortBy = new ArrayList<>();
     if (positions != null) for (Position p : positions) {
       if (p == null || p.itemId == null) continue;
-      double qty = JsValues.isFinite(p.remaining) && p.remaining > 0 ? p.remaining : 0;
+      double qty = isFinite(p.remaining) && p.remaining > 0 ? p.remaining : 0;
       if (qty == 0) continue;
       if (!(p.unitCost > 0)) continue;                                             // no cost basis: nothing honest to say
       if (listedItemIds != null && listedItemIds.contains(p.itemId)) continue;     // already on the market and visible
@@ -87,20 +66,20 @@ public final class HoldingsAdvice {
       String lot = p.buyId != null && !p.buyId.isEmpty() ? p.buyId : null;
       // A sell listing of it ENDED while EVI was not watching: it may have sold, so no worth and no net -- only the facts.
       // Still listed, never dropped: it may be in the bag.
-      if (p.endedUnseenPrice != null && JsValues.isFinite(p.endedUnseenPrice) && p.endedUnseenPrice > 0) {
-        AdviceNote gone = new AdviceNote(p.itemId);
+      if (p.endedUnseenPrice != null && isFinite(p.endedUnseenPrice) && p.endedUnseenPrice > 0) {
+        var gone = new AdviceNote(p.itemId);
         gone.buyId = lot;
         gone.name = name;
         gone.quantity = qty;
-        gone.unitCost = JsValues.jsRound(p.unitCost);
-        gone.cost = JsValues.jsRound(cost);
+        gone.unitCost = jsRound(p.unitCost);
+        gone.cost = jsRound(cost);
         gone.breakEven = null;
         gone.holding = true;
         sortBy.add(cost);
         gone.level = "caution";
         gone.label = "Holding, outcome unknown";
-        gone.figures = JsValues.gp(qty) + " · last listed at " + JsValues.gp(p.endedUnseenPrice);
-        gone.message = "Bought for " + JsValues.gp(cost) + ". EVI last saw it listed at " + JsValues.gp(p.endedUnseenPrice)
+        gone.figures = gp(qty) + " · last listed at " + gp(p.endedUnseenPrice);
+        gone.message = "Bought for " + gp(cost) + ". EVI last saw it listed at " + gp(p.endedUnseenPrice)
           + " gp and the listing was gone at your next login, so EVI can't tell whether it sold. No profit is claimed.";
         rows.add(gone);
         continue;
@@ -108,12 +87,12 @@ public final class HoldingsAdvice {
       Double price = highs == null ? null : highs.get(p.itemId);
       Long breakEven = Tax.breakEvenSellPrice(p.itemId, p.unitCost);
       boolean hasBreakEven = breakEven != null && breakEven > 0;
-      AdviceNote row = new AdviceNote(p.itemId);
+      var row = new AdviceNote(p.itemId);
       row.buyId = lot;
       row.name = name;
       row.quantity = qty;
-      row.unitCost = JsValues.jsRound(p.unitCost);
-      row.cost = JsValues.jsRound(cost);
+      row.unitCost = jsRound(p.unitCost);
+      row.cost = jsRound(cost);
       row.breakEven = hasBreakEven ? (double) breakEven : null;
       row.holding = true;
       if (price == null || !(price > 0)) {
@@ -121,20 +100,20 @@ public final class HoldingsAdvice {
         sortBy.add(cost);
         row.level = "info";
         row.label = "Holding";
-        row.figures = JsValues.gp(qty) + " · cost " + JsValues.gp(cost);
-        row.message = "Cost " + JsValues.gp(cost) + (hasBreakEven ? ". Break-even " + JsValues.gp(breakEven) + " each" : "")
+        row.figures = gp(qty) + " · cost " + gp(cost);
+        row.message = "Cost " + gp(cost) + (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : "")
           + ". No current price, so EVI can't say what it's worth today.";
         rows.add(row);
         continue;
       }
       double net = (price - p.unitCost - Tax.estimateUnitTax(p.itemId, price)) * qty;
-      row.worth = JsValues.jsRound(price * qty);
-      row.net = JsValues.jsRound(net);
+      row.worth = jsRound(price * qty);
+      row.net = jsRound(net);
       sortBy.add(price * qty);
       row.level = net >= 0 ? "info" : "caution";
       row.label = net >= 0 ? "Holding" : "Holding, under water";
-      row.figures = JsValues.gp(qty) + " · " + (net >= 0 ? "+" : "") + JsValues.gp(net) + " after tax";
-      row.message = "Bought for " + JsValues.gp(cost) + (hasBreakEven ? ". Break-even " + JsValues.gp(breakEven) + " each" : "")
+      row.figures = gp(qty) + " · " + (net >= 0 ? "+" : "") + gp(net) + " after tax";
+      row.message = "Bought for " + gp(cost) + (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : "")
         + ". Listed because you own it, not as advice to sell.";
       rows.add(row);
     }
@@ -155,12 +134,12 @@ public final class HoldingsAdvice {
    * price (market-wide, named as such: every item's {@code high}), with the default cap. Another account's lot or listing is
    * not in the view, so it can neither add a line here nor hide one.
    */
-  public static List<AdviceNote> forAccount(AccountView view, LatestPrices marketLatest, Integer suggestedItemId) {
+  static List<AdviceNote> forAccount(AccountView view, LatestPrices marketLatest, Integer suggestedItemId) {
     List<Position> held = new ArrayList<>();
     for (FifoMatcher.OpenPosition p : view.positions)
       held.add(new Position(p.itemId, p.item, p.remaining, p.unitCost, p.endedUnseen == null ? null : (double) p.endedUnseen.price, p.buyId));
     Map<Integer, Double> highs = new LinkedHashMap<>();
-    if (marketLatest != null) for (Map.Entry<Integer, LatestPrices.Quote> e : marketLatest.all().entrySet())
+    if (marketLatest != null) for (var e : marketLatest.all().entrySet())
       if (e.getValue().high != HourBucket.NONE) highs.put(e.getKey(), (double) e.getValue().high);
     return holdingsAdvice(held, highs, view.listedItemIds, suggestedItemId);
   }

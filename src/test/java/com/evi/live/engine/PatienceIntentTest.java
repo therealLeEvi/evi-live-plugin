@@ -3,6 +3,7 @@ package com.evi.live.engine;
 import com.evi.live.journal.FifoMatcher;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.LatestPrices;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import java.util.ArrayList;
@@ -67,33 +68,33 @@ public final class PatienceIntentTest {
   static void theBasisIsTheTrueMedianFloored() throws Exception {
     long[] highs = new long[24];
     for (int k = 0; k < 24; k++) highs[k] = 1000 + ((k * 7) % 24);
-    MarketAggregates.PatienceBasis b = MarketAggregates.patienceBasis(rows(1333, highs, 24, 10, END), 24).get(1333);
+    MarketAggregates.PatienceBasis b = ListAggregates.patienceBasis(rows(1333, highs, 24, 10, END), 24).get(1333);
     check(b != null && b.typicalHigh == 1011 && b.hours == 24, "even count: (1011 + 1012) / 2 floored = 1011 (the upper middle would be 1012): " + b);
     List<HourBucket> odd = rows(1333, new long[]{5000, 5100, 5200, 5300, 5400, 5500, 5600, 5700, 5800, 5900, 6000, 6100, 6200}, 13, 20, END);
     for (int k = 0; k < 11; k++) odd.add(hour(END - (13 + k) * H, 1333, 9999, 0, 5000, 20));
     odd.sort((x, y) -> Long.compare(x.ts, y.ts));
-    b = MarketAggregates.patienceBasis(odd, 24).get(1333);
+    b = ListAggregates.patienceBasis(odd, 24).get(1333);
     check(b != null && b.typicalHigh == 5600 && b.hours == 13, "odd count: the middle value, hours with no buyers left out: " + b);
   }
 
   static void theBasisReadsOnlyTheNewest24Hours() throws Exception {
     List<HourBucket> all = new ArrayList<>(rows(1333, new long[]{90000}, 48, 10, END - 30 * H));
     all.addAll(rows(1333, new long[]{20000}, 24, 10, END));
-    MarketAggregates.PatienceBasis b = MarketAggregates.patienceBasis(all, 24).get(1333);
+    MarketAggregates.PatienceBasis b = ListAggregates.patienceBasis(all, 24).get(1333);
     check(b != null && b.typicalHigh == 20000 && b.hours == 24, "the older, dearer hours never reach it: " + b);
     // patienceBasisAt reads 48 hours back from now, then keeps the newest 24 STORED hours.
-    Map<Integer, MarketAggregates.PatienceBasis> at = MarketAggregates.patienceBasisAt(all, (END + 2 * H) * 1000);
+    Map<Integer, MarketAggregates.PatienceBasis> at = ListAggregates.patienceBasisAt(all, (END + 2 * H) * 1000);
     check(at.get(1333) != null && at.get(1333).typicalHigh == 20000, "patienceBasisAt: the same reading two hours after the newest");
-    check(MarketAggregates.patienceBasisAt(all, (END + 49 * H) * 1000).isEmpty(), "nothing stored in the last 48 hours: no reading");
+    check(ListAggregates.patienceBasisAt(all, (END + 49 * H) * 1000).isEmpty(), "nothing stored in the last 48 hours: no reading");
   }
 
   static void theBasisFailsOpen() throws Exception {
-    check(MarketAggregates.patienceBasis(Collections.emptyList(), 24).isEmpty(), "nothing");
-    check(MarketAggregates.patienceBasis(null, 24).isEmpty(), "null");
-    check(MarketAggregates.patienceBasis(rows(1333, new long[]{20000}, 11, 100, END), 24).get(1333) == null, "11 priced hours");
-    check(MarketAggregates.patienceBasis(rows(1333, new long[]{20000}, 12, 100, END), 24).get(1333) != null, "exactly 12 speak");
-    check(MarketAggregates.patienceBasis(rows(1333, new long[]{20000}, 24, 2, END), 24).get(1333) == null, "96 units < 120");
-    check(MarketAggregates.patienceBasis(rows(1333, new long[]{999}, 24, 10, END), 24).get(1333) == null, "under the price floor");
+    check(ListAggregates.patienceBasis(Collections.emptyList(), 24).isEmpty(), "nothing");
+    check(ListAggregates.patienceBasis(null, 24).isEmpty(), "null");
+    check(ListAggregates.patienceBasis(rows(1333, new long[]{20000}, 11, 100, END), 24).get(1333) == null, "11 priced hours");
+    check(ListAggregates.patienceBasis(rows(1333, new long[]{20000}, 12, 100, END), 24).get(1333) != null, "exactly 12 speak");
+    check(ListAggregates.patienceBasis(rows(1333, new long[]{20000}, 24, 2, END), 24).get(1333) == null, "96 units < 120");
+    check(ListAggregates.patienceBasis(rows(1333, new long[]{999}, 24, 10, END), 24).get(1333) == null, "under the price floor");
   }
 
   static void thePriceNeedsAPaceAndAGap() {
@@ -115,7 +116,7 @@ public final class PatienceIntentTest {
   }
 
   static Pick holding(double paid) throws Exception {
-    return HoldingTiers.computeHoldingSuggestion(antler(), 31081, 14, "Antler guard", "b1", paid);
+    return HoldingTiers.computeHoldingSuggestion(antler(), 31081, 14, "Antler guard", "b1", paid, null);
   }
 
   static Map<Integer, MarketAggregates.PatienceBasis> basis(long typicalHigh) {
@@ -203,7 +204,7 @@ public final class PatienceIntentTest {
     patience.put(31081, 289858L);
     java.util.function.BiFunction<Double, Double, Relist.SellOffer> offer = (price, minutes) ->
       new Relist.SellOffer(31081, "Antler guard", price, 14, now - minutes * 60000);
-    check(Relist.relistAdvice(List.of(offer.apply(289858.0, 20.0)), prices, cost, 720, now).size() == 1, "without it the early path speaks (unchanged)");
+    check(Relist.relistAdvice(List.of(offer.apply(289858.0, 20.0)), prices, cost, 720, now, null).size() == 1, "without it the early path speaks (unchanged)");
     check(Relist.relistAdvice(List.of(offer.apply(289858.0, 20.0)), prices, cost, 720, now, patience).isEmpty(), "at the patient price: quiet early");
     check(Relist.relistAdvice(List.of(offer.apply(285000.0, 20.0)), prices, cost, 720, now, patience).isEmpty(), "under it: quiet early");
     check(Relist.relistAdvice(List.of(offer.apply(295000.0, 20.0)), prices, cost, 720, now, patience).size() == 1, "above it: speaks");

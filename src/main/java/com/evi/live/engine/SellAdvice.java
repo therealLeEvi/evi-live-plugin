@@ -1,10 +1,9 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.Tax;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
+import java.util.*;
 
 /**
  * "The price you are asking does not cover what you paid." -- for a SELL offer already standing (bridge/sellAdvice.mjs
@@ -20,21 +19,14 @@ public final class SellAdvice {
   private SellAdvice() {}
 
   /** MIN_LOSS_SHARE: below this, relative to what the stock cost, the "loss" is tax rounding, not a decision. */
-  public static final double MIN_LOSS_SHARE = 0.001;
+  static final double MIN_LOSS_SHARE = 0.001;
 
   /** A live SELL offer: {itemId, name, price, remaining}; NaN for what the caller did not have. */
-  public static final class SellOffer {
+  @RequiredArgsConstructor
+  static final class SellOffer {
     public final int itemId;
     public final String name;
-    public final double price;
-    public final double remaining;
-
-    public SellOffer(int itemId, String name, double price, double remaining) {
-      this.itemId = itemId;
-      this.name = name;
-      this.price = price;
-      this.remaining = remaining;
-    }
+    public final double price, remaining;
   }
 
   /**
@@ -42,7 +34,7 @@ public final class SellAdvice {
    * another account's lot can never become this account's break-even (the 7 Oct M12 widening: one account selling stock
    * EVI never saw it buy, priced against another account's lot of the same item).
    */
-  public static List<AdviceNote> forAccount(AccountView view) {
+  static List<AdviceNote> forAccount(AccountView view) {
     List<SellOffer> offers = new ArrayList<>();
     for (Offer o : view.liveSells) offers.add(new SellOffer(o.itemId, o.name, o.price, Math.max(0, o.total - o.filled)));
     return sellAdvice(offers, view.costBasis);
@@ -58,7 +50,7 @@ public final class SellAdvice {
     if (offers == null) return out;
     for (SellOffer offer : offers) {
       if (offer == null || !(offer.price > 0)) continue;
-      Double remaining = JsValues.isFinite(offer.remaining) && offer.remaining > 0 ? offer.remaining : null;
+      Double remaining = isFinite(offer.remaining) && offer.remaining > 0 ? offer.remaining : null;
       Double paid = costBasis == null ? null : costBasis.get(offer.itemId);
       if (paid == null || !(paid > 0)) continue; // no cost basis: nothing honest to say
       Long breakEven = Tax.breakEvenSellPrice(offer.itemId, paid);
@@ -69,18 +61,18 @@ public final class SellAdvice {
       if (!(lossEach > 0) || lossEach / paid < MIN_LOSS_SHARE) continue;
       double units = remaining != null ? remaining : 1;
       String name = offer.name != null && !offer.name.isEmpty() ? offer.name : "item " + offer.itemId;
-      String scope = remaining == null ? "" : " on the " + JsValues.gp(remaining) + " still unsold";
-      AdviceNote n = new AdviceNote(offer.itemId);
+      String scope = remaining == null ? "" : " on the " + gp(remaining) + " still unsold";
+      var n = new AdviceNote(offer.itemId);
       n.level = "warn";
       n.label = "Below break-even";
-      n.figures = JsValues.gp(offer.price) + " asked · break-even " + JsValues.gp(breakEven);
+      n.figures = gp(offer.price) + " asked · break-even " + gp(breakEven);
       n.name = name;
       n.breakEven = (double) breakEven;
-      n.lossEach = JsValues.jsRound(lossEach);
-      n.lossTotal = JsValues.jsRound(lossEach * units);
-      n.message = name + ": your sell at " + JsValues.gp(offer.price) + " gp is BELOW your break-even of " + JsValues.gp(breakEven) + " gp. "
-        + "After tax it returns " + JsValues.gp(netEach) + " gp against the " + JsValues.gp(paid) + " gp it cost, so it loses about "
-        + JsValues.gp(lossEach) + " gp each" + scope + " (" + JsValues.gp(lossEach * units) + " gp in total). "
+      n.lossEach = jsRound(lossEach);
+      n.lossTotal = jsRound(lossEach * units);
+      n.message = name + ": your sell at " + gp(offer.price) + " gp is BELOW your break-even of " + gp(breakEven) + " gp. "
+        + "After tax it returns " + gp(netEach) + " gp against the " + gp(paid) + " gp it cost, so it loses about "
+        + gp(lossEach) + " gp each" + scope + " (" + gp(lossEach * units) + " gp in total). "
         + "Selling at a loss is sometimes right -- EVI just won't let it happen quietly.";
       out.add(n);
     }

@@ -3,7 +3,7 @@ package com.evi.live;
 /**
  * How long the player is willing to wait for one trade, in the scanner's own words.
  *
- * Replaces {@link TradeDuration}, whose nine options were labelled in minutes and promised
+ * Replaces the old target-duration setting, whose nine options were labelled in minutes and promised
  * something the market does not deliver. Measured over 60 days of archived prices by
  * replaying the real ranking and holding each pick for exactly as long as
  * the setting claimed: at ~5 minutes, ~30 minutes and ~1 hour, **not one round trip completed

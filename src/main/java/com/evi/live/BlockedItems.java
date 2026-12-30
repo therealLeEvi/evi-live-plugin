@@ -1,9 +1,7 @@
 package com.evi.live;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.TreeSet;
+import lombok.*;
+import java.util.*;
 
 /**
  * The sidebar's Block button (SELF-CONTAINED decision 12): items EVI never suggests BUYING again. The old companion app kept
@@ -20,6 +18,7 @@ import java.util.TreeSet;
  * another. Public only so the in-process tests (another package) can drive the real
  * class. Lenient on read: a malformed entry is dropped rather than failing the list. Thread-safe.
  */
+@RequiredArgsConstructor
 public final class BlockedItems {
   /** The RS-profile config key, inside the "evilive" group. */
   public static final String CONFIG_KEY = "characterBlockedItems";
@@ -34,19 +33,12 @@ public final class BlockedItems {
 
   private final Store store;
 
-  public BlockedItems(Store store) {
-    this.store = store;
-  }
 
   /** Blocks one item on one character (server.mjs setBlocked(itemId, true)). False with no profile, an id not above 0, or a failed write. */
-  public synchronized boolean block(String profile, int itemId) {
-    return change(profile, itemId, true);
-  }
+  public synchronized boolean block(String profile, int itemId) { return change(profile, itemId, true); }
 
   /** Unblocks one item on one character (server.mjs setBlocked(itemId, false)). False with no profile, a bad id or a failed write. */
-  public synchronized boolean unblock(String profile, int itemId) {
-    return change(profile, itemId, false);
-  }
+  public synchronized boolean unblock(String profile, int itemId) { return change(profile, itemId, false); }
 
   /** Adds several items at once (the one-time import). False with no profile or a failed write; ids not above 0 are skipped. */
   public synchronized boolean blockAll(String profile, Iterable<Integer> itemIds) {
@@ -79,9 +71,7 @@ public final class BlockedItems {
     }
   }
 
-  private static boolean known(String profile) {
-    return profile != null && !profile.isEmpty();
-  }
+  private static boolean known(String profile) { return profile != null && !profile.isEmpty(); }
 
   private TreeSet<Integer> read(String profile) {
     String raw;
@@ -108,7 +98,7 @@ public final class BlockedItems {
   }
 
   static String format(Iterable<Integer> ids) {
-    StringBuilder b = new StringBuilder();
+    var b = new StringBuilder();
     for (Integer id : ids) {
       if (b.length() > 0) b.append(',');
       b.append(id);

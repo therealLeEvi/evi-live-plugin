@@ -21,7 +21,7 @@ public final class SpreadRank {
   private static final int FNV_PRIME = 0x01000193;
 
   /** The FNV-1a hash of the id's UTF-16 code units, as JS computes it (the bits of the unsigned value). */
-  public static int fnv1a(String id) {
+  static int fnv1a(String id) {
     int h = FNV_OFFSET;
     for (int i = 0; i < id.length(); i++) {
       h ^= id.charAt(i);
@@ -34,7 +34,7 @@ public final class SpreadRank {
    * The rank (0 = the top pick) for this account under a spread of {@code spread} candidates. 0 for a spread of 1 or
    * less, a non-finite spread, or no account id.
    */
-  public static long spreadRankFor(String accountId, double spread) {
+  static long spreadRankFor(String accountId, double spread) {
     double n = JsValues.isFinite(spread) ? Math.floor(spread) : 1;
     if (n <= 1) return 0;
     String id = JsValues.trim(accountId == null ? "" : accountId);

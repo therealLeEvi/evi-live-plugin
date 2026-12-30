@@ -19,19 +19,19 @@ package com.evi.live.engine;
  */
 public final class LevelSettings {
   /** The bar for a tier with the player's own track record on the item ({@code MARGIN_TAX_MULTIPLE}). */
-  public final double historyMarginTaxMultiple;
+  final double historyMarginTaxMultiple;
   /** The bar for the market-wide and scanner tiers, which have no track record ({@code MARGIN_TAX_NO_HISTORY_MULTIPLE}). */
-  public final double noHistoryMarginTaxMultiple;
+  final double noHistoryMarginTaxMultiple;
   /** Below this a personal-tier pick is offered with a warning ({@code MARGIN_TAX_WARN_MULTIPLE}). */
-  public final double warnMarginTaxMultiple;
+  final double warnMarginTaxMultiple;
   /** The market tier's hourly liquidity floor ({@code MIN_HOURLY_VOLUME}). */
-  public final double minHourlyVolume;
+  final double minHourlyVolume;
   /** {@code RISK_TIERS[level].minTrades}. */
-  public final int historyMinTrades;
+  final int historyMinTrades;
   /** {@code RISK_TIERS[level].minWinRate}. */
-  public final double historyMinWinRate;
+  final double historyMinWinRate;
   /** The power of the win rate in {@code RISK_TIERS[level].score}: 2 for low, 1 for medium, 0 for high. */
-  public final int historyWinRatePower;
+  final int historyWinRatePower;
   /**
    * The market tier's ranking rule ({@code options.rankBy} in computeMarketSuggestion): {@code null} -- the shipped
    * score, the margin times log(liquidity + 1) -- at EVERY level today, because server.mjs's suggestionPolicy passes
@@ -39,7 +39,7 @@ public final class LevelSettings {
    * nothing may fill this seam without a replay behind it). The other values {@link MarketTier} understands are
    * 'profit-per-hour', 'profit' and 'soft-liquidity', each measured and none in use.
    */
-  public final String marketRankBy;
+  final String marketRankBy;
 
   private LevelSettings(int minTrades, double minWinRate, int winRatePower) {
     this.historyMarginTaxMultiple = 0.5;
@@ -52,19 +52,19 @@ public final class LevelSettings {
     this.marketRankBy = null;
   }
 
-  public static final LevelSettings LOW = new LevelSettings(3, 0.75, 2);
-  public static final LevelSettings MEDIUM = new LevelSettings(1, 0.5, 1);
-  public static final LevelSettings HIGH = new LevelSettings(1, 0.4, 0);
+  static final LevelSettings LOW = new LevelSettings(3, 0.75, 2);
+  static final LevelSettings MEDIUM = new LevelSettings(1, 0.5, 1);
+  static final LevelSettings HIGH = new LevelSettings(1, 0.4, 0);
 
   /** The level a request asks for: 'low', 'medium' or 'high', anything else (absent included) LOW, as server.mjs reads it. */
-  public static LevelSettings forRequest(String risk) {
+  static LevelSettings forRequest(String risk) {
     if ("medium".equals(risk)) return MEDIUM;
     if ("high".equals(risk)) return HIGH;
     return LOW;
   }
 
   /** The history tier's own lookup: an unknown name is MEDIUM ({@code RISK_TIERS[options.risk] || RISK_TIERS.medium}). */
-  public static LevelSettings forHistoryTier(String risk) {
+  static LevelSettings forHistoryTier(String risk) {
     if ("low".equals(risk)) return LOW;
     if ("high".equals(risk)) return HIGH;
     return MEDIUM;

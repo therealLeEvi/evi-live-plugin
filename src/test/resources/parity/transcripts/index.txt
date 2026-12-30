@@ -34,6 +34,7 @@ decide-idle-stock-own-lot
 decide-idle-stock-skipped
 decide-limit-without-account
 decide-market-bigger-positions
+decide-market-bigger-share40
 decide-market-held-back-and-demoted
 decide-market-held-for-exits
 decide-market-no-minimum-tax-bar
@@ -44,6 +45,7 @@ decide-open-item-held-quantity
 decide-open-item-running-buy-basis
 decide-patience-holding
 decide-patience-relist-quiet
+decide-patient-bid-standing-offer
 decide-query-repeated-name
 decide-reachable-after-three-held-back
 decide-reachable-best-of-both-tiers
@@ -56,10 +58,12 @@ decide-reachable-steady-total
 decide-slot-reserve-uncollected-sell
 decide-source-market-skips-history
 decide-spread-walk-chosen-minimum
+decide-spread-walk-warned-picks
 decide-stepdown-cash-capped
 decide-stretch-dip-silent
 decide-stretch-warning
 decide-thin-index-retried
+decide-top-rank-keeps-warned-pick
 duplicate-and-stale-seq
 ended-unseen-buy
 ended-unseen-replaced
@@ -125,6 +129,7 @@ tier-history-members-unknown
 tier-history-minimum-unreached
 tier-history-one-sided-quote
 tier-history-risk-levels
+tier-history-sizing-bigger-share40
 tier-history-sizing-bigger
 tier-history-source-both-and-market
 tier-history-stack-share

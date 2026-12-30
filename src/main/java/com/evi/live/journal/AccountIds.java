@@ -20,7 +20,7 @@ public final class AccountIds {
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
-    StringBuilder h = new StringBuilder(64);
+    var h = new StringBuilder(64);
     for (byte b : hash) h.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
     return h.toString();
   }

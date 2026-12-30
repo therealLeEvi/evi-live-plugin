@@ -1,16 +1,10 @@
 package com.evi.live;
 
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Graphics2D;
-import java.awt.Rectangle;
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.widgets.Widget;
-import net.runelite.client.ui.overlay.Overlay;
-import net.runelite.client.ui.overlay.OverlayLayer;
-import net.runelite.client.ui.overlay.OverlayPosition;
+import java.awt.*;
+import javax.inject.*;
 import net.runelite.api.Client;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.ui.overlay.*;
 
 /**
  * Display-only help finding EVI's currently suggested item in the Grand Exchange's item-search
@@ -76,9 +70,7 @@ final class SuggestionSearchHighlightOverlay extends Overlay {
     if (results == null || results.isHidden()) return null;
     Widget[] children = results.getDynamicChildren();
     if (children == null) return null;
-    for (Widget child : children) {
-      if (child != null && !child.isHidden() && child.getItemId() == itemId) return child;
-    }
+    for (Widget child : children) if (child != null && !child.isHidden() && child.getItemId() == itemId) return child;
     return null;
   }
 }

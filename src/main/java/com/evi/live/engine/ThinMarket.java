@@ -1,11 +1,9 @@
 package com.evi.live.engine;
 
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
 import com.evi.live.market.HourBucket;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 
 /**
  * "EVI quotes the price it last sold for -- how realistic is buying at that price again?" (bridge/thinMarket.mjs). Pure:
@@ -33,30 +31,26 @@ public final class ThinMarket {
   private ThinMarket() {}
 
   /** WINDOWS: the windows worth precomputing; a player's own trade duration is matched to the nearest. */
-  public static final int[] WINDOWS = {1, 4, 12, 24};
+  static final int[] WINDOWS = {1, 4, 12, 24};
   /** MIN_HOURS: below this many archived hours there is nothing to judge an item on. */
-  public static final int MIN_HOURS = 72;
+  static final int MIN_HOURS = 72;
   /** THIN_RECURRENCE: fewer than half the item's own price levels coming back is a coin flip at best. */
-  public static final double THIN_RECURRENCE = 0.5;
+  static final double THIN_RECURRENCE = 0.5;
   /** THIN_CADENCE: trading in under a tenth of hours is thin however well its prices recur. */
-  public static final double THIN_CADENCE = 0.10;
+  static final double THIN_CADENCE = 0.10;
 
   /**
    * One item's reading. {@link #recurrence} and {@link #unitsWithin} are per window ({@link #WINDOWS} order): null when no
    * hour could be judged for that window (JS {@code null}), and null for a window the reading does not carry at all (JS
    * {@code undefined}, which only a hand-made reading can produce) -- both read as "nothing to say".
    */
-  public static final class Stats {
-    public final double hours;
-    public final double hoursTraded;
-    public final double cadence;
-    public final double unitsPerDay;
-    final Double[] recurrence;
-    final Double[] unitsWithin;
+  static final class Stats {
+    public final double hours, hoursTraded, cadence, unitsPerDay;
+    final Double[] recurrence, unitsWithin;
     /** The LAST window's sample count, as the JS leaves it ({@code stats.samples} is overwritten per window). */
-    public final double samples;
+    final double samples;
 
-    public Stats(double hours, double hoursTraded, double cadence, double unitsPerDay, Double[] recurrence, Double[] unitsWithin, double samples) {
+    Stats(double hours, double hoursTraded, double cadence, double unitsPerDay, Double[] recurrence, Double[] unitsWithin, double samples) {
       this.hours = hours;
       this.hoursTraded = hoursTraded;
       this.cadence = cadence;
@@ -67,37 +61,30 @@ public final class ThinMarket {
     }
 
     /** {@code stats.recurrence[w]}: null for none or for a window that is not one of {@link #WINDOWS}. */
-    public Double recurrence(double w) {
+    Double recurrence(double w) {
       int i = windowIndex(w);
       return i < 0 ? null : recurrence[i];
     }
 
     /** {@code stats.unitsWithin[w]}. */
-    public Double unitsWithin(double w) {
+    Double unitsWithin(double w) {
       int i = windowIndex(w);
       return i < 0 ? null : unitsWithin[i];
     }
   }
 
   /** The index: how many archived hours it was built on, and each item that traded in any of them. */
+  @RequiredArgsConstructor
   public static final class Index {
     public final int hours;
     private final TreeMap<Integer, Stats> byItem;
 
-    Index(int hours, TreeMap<Integer, Stats> byItem) {
-      this.hours = hours;
-      this.byItem = byItem;
-    }
 
     /** The item's reading, or null: an item absent from a non-empty index traded in NONE of its hours. */
-    public Stats get(int itemId) {
-      return byItem.get(itemId);
-    }
+    public Stats get(int itemId) { return byItem.get(itemId); }
 
     /** Every item, in ascending id order. */
-    public Map<Integer, Stats> all() {
-      return Collections.unmodifiableMap(byItem);
-    }
+    public Map<Integer, Stats> all() { return Collections.unmodifiableMap(byItem); }
   }
 
   static int windowIndex(double w) {
@@ -106,9 +93,7 @@ public final class ThinMarket {
   }
 
   /** {@code WINDOWS.includes(w) ? w : 12}. */
-  static int windowOr12(Double w) {
-    return w != null && windowIndex(w) >= 0 ? (int) (double) w : 12;
-  }
+  static int windowOr12(Double w) { return w != null && windowIndex(w) >= 0 ? (int) (double) w : 12; }
 
   /**
    * buildThinMarketIndex: archived hourly buckets, oldest first (null or empty: an index of 0 hours). An hour counts for
@@ -135,7 +120,7 @@ public final class ThinMarket {
         t[1] += lv;
       }
     }
-    for (Map.Entry<Integer, long[][]> e : grid.entrySet()) {
+    for (var e : grid.entrySet()) {
       long[] lo = e.getValue()[0], lv = e.getValue()[1];
       double[] t = totals.get(e.getKey());
       Double[] recurrence = new Double[WINDOWS.length], unitsWithin = new Double[WINDOWS.length];
@@ -170,16 +155,14 @@ public final class ThinMarket {
   }
 
   /** windowFor: the precomputed window nearest the player's own trade duration; 12 hours with none. */
-  public static int windowFor(Double targetDurationMinutes) {
-    double hours = targetDurationMinutes != null && JsValues.isFinite(targetDurationMinutes) && targetDurationMinutes > 0 ? targetDurationMinutes / 60 : 12;
+  static int windowFor(Double targetDurationMinutes) {
+    double hours = targetDurationMinutes != null && isFinite(targetDurationMinutes) && targetDurationMinutes > 0 ? targetDurationMinutes / 60 : 12;
     int best = WINDOWS[0];
     for (int w : WINDOWS) if (Math.abs(w - hours) < Math.abs(best - hours)) best = w;
     return best;
   }
 
-  private static String plural(double n) {
-    return n == 1 ? "" : "s";
-  }
+  private static String plural(double n) { return n == 1 ? "" : "s"; }
 
   /**
    * thinMarketNote: one warning sentence when a buy pick's own history says the price may simply not come back, or null.
@@ -190,7 +173,7 @@ public final class ThinMarket {
     String who = name == null || name.isEmpty() ? "this item" : name;
     if (stats == null) {
       if (!(archivedHours != null && archivedHours >= MIN_HOURS)) return null;
-      return "Warning: " + who + " did not trade at all in the last " + JsValues.gp(archivedHours) + " hours EVI has records for, "
+      return "Warning: " + who + " did not trade at all in the last " + gp(archivedHours) + " hours EVI has records for, "
         + "on either side of the market. There is no recent price to buy or sell it at, so an offer may sit indefinitely. "
         + "That is EVI's own record of the market, not a forecast.";
     }
@@ -200,15 +183,15 @@ public final class ThinMarket {
     if (recurrence == null) return null;
     boolean thin = stats.cadence < THIN_CADENCE || recurrence < THIN_RECURRENCE;
     if (!thin) return null;
-    String perDay = stats.unitsPerDay >= 10 ? JsValues.gp(stats.unitsPerDay) : stripPointZero(JsValues.toFixed(stats.unitsPerDay, 1));
+    String perDay = stats.unitsPerDay >= 10 ? gp(stats.unitsPerDay) : stripPointZero(toFixed(stats.unitsPerDay, 1));
     Double availableBoxed = stats.unitsWithin(w);
     double available = availableBoxed == null ? Double.NaN : availableBoxed;
-    Double wanted = quantity != null && JsValues.isFinite(quantity) && quantity > 0 ? quantity : null;
-    return "Warning: " + who + " barely trades -- in " + JsValues.gp(stats.hoursTraded) + " of the last " + JsValues.gp(stats.hours) + " hours "
-      + "(" + JsValues.text(JsValues.jsRound(stats.cadence * 100)) + "%), about " + perDay + " a day. Over those hours, a price like this one was matched again "
-      + "within " + w + " hour" + (w == 1 ? "" : "s") + " only " + JsValues.text(JsValues.jsRound(recurrence * 100)) + "% of the time, with typically "
-      + JsValues.gp(available) + " unit" + plural(available) + " available at or under it"
-      + (wanted != null && available < wanted ? ", against the " + JsValues.gp(wanted) + " you would be buying" : "")
+    Double wanted = quantity != null && isFinite(quantity) && quantity > 0 ? quantity : null;
+    return "Warning: " + who + " barely trades -- in " + gp(stats.hoursTraded) + " of the last " + gp(stats.hours) + " hours "
+      + "(" + text(jsRound(stats.cadence * 100)) + "%), about " + perDay + " a day. Over those hours, a price like this one was matched again "
+      + "within " + w + " hour" + (w == 1 ? "" : "s") + " only " + text(jsRound(recurrence * 100)) + "% of the time, with typically "
+      + gp(available) + " unit" + plural(available) + " available at or under it"
+      + (wanted != null && available < wanted ? ", against the " + gp(wanted) + " you would be buying" : "")
       + ". Your offer may simply sit unfilled. That is this item's own record, not a forecast.";
   }
 
@@ -217,22 +200,20 @@ public final class ThinMarket {
    * records for (the thresholds above are a cliff and real items sit on it). Facts only, no verdict; null when there is
    * nothing to say.
    */
-  public static String context(Stats stats, Double windowHours, Double quantity) {
+  static String context(Stats stats, Double windowHours, Double quantity) {
     if (stats == null || stats.hours < MIN_HOURS) return null;
     int w = windowOr12(windowHours);
     Double recurrence = stats.recurrence(w);
     if (recurrence == null) return null;
     Double availableBoxed = stats.unitsWithin(w);
     double available = availableBoxed == null ? Double.NaN : availableBoxed;
-    Double wanted = quantity != null && JsValues.isFinite(quantity) && quantity > 0 ? quantity : null;
-    return "Fill history: this item traded in " + JsValues.gp(stats.hoursTraded) + " of the last " + JsValues.gp(stats.hours) + " hours "
-      + "(" + JsValues.text(JsValues.jsRound(stats.cadence * 100)) + "%), and a price like this one was matched again within " + w + " hour" + (w == 1 ? "" : "s") + " "
-      + "in " + JsValues.text(JsValues.jsRound(recurrence * 100)) + "% of those cases, typically " + JsValues.gp(available) + " unit" + plural(available) + " "
-      + "at or under it" + (wanted != null ? " (you would be buying " + JsValues.gp(wanted) + ")" : "") + ".";
+    Double wanted = quantity != null && isFinite(quantity) && quantity > 0 ? quantity : null;
+    return "Fill history: this item traded in " + gp(stats.hoursTraded) + " of the last " + gp(stats.hours) + " hours "
+      + "(" + text(jsRound(stats.cadence * 100)) + "%), and a price like this one was matched again within " + w + " hour" + (w == 1 ? "" : "s") + " "
+      + "in " + text(jsRound(recurrence * 100)) + "% of those cases, typically " + gp(available) + " unit" + plural(available) + " "
+      + "at or under it" + (wanted != null ? " (you would be buying " + gp(wanted) + ")" : "") + ".";
   }
 
   /** {@code s.replace(/\.0$/, '')}. */
-  static String stripPointZero(String s) {
-    return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
-  }
+  static String stripPointZero(String s) { return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s; }
 }

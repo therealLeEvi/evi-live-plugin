@@ -3,6 +3,7 @@ package com.evi.live.inprocess;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.ItemCatalog;
 import com.evi.live.market.LatestPrices;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import com.google.gson.JsonArray;
@@ -169,10 +170,10 @@ public final class EngineRig {
         List<HourBucket> archive = visible();
         long newest = Long.MIN_VALUE;
         if (archive != null) for (HourBucket b : archive) newest = Math.max(newest, b.ts);
-        return new EngineFeed.Market(l, fetchedAt(API + "latest"), h, c, archive == null ? Collections.emptyMap() : MarketAggregates.typicalVolumesAt(archive, nowMs),
-          archive == null ? Collections.emptyMap() : MarketAggregates.robustPricesAt(archive, nowMs),
-          archive == null ? Collections.emptyMap() : MarketAggregates.stretchBasisAt(archive, nowMs),
-          archive == null ? Collections.emptyMap() : MarketAggregates.patienceBasisAt(archive, nowMs), newest, 0, 0, 0, 0, revision.get(), 0, false, 0);
+        return new EngineFeed.Market(l, fetchedAt(API + "latest"), h, c, archive == null ? Collections.emptyMap() : ListAggregates.typicalVolumesAt(archive, nowMs),
+          archive == null ? Collections.emptyMap() : ListAggregates.robustPricesAt(archive, nowMs),
+          archive == null ? Collections.emptyMap() : ListAggregates.stretchBasisAt(archive, nowMs),
+          archive == null ? Collections.emptyMap() : ListAggregates.patienceBasisAt(archive, nowMs), newest, 0, 0, 0, 0, revision.get(), 0, false, 0);
       } catch (IOException e) {
         throw new IllegalStateException(e);
       }
@@ -182,7 +183,7 @@ public final class EngineRig {
       threads.add(Thread.currentThread().getName());
       reads.add(fromTs);
       List<HourBucket> archive = visible();
-      return CompletableFuture.completedFuture(MarketAggregates.readArchive(archive == null ? new ArrayList<>() : archive, fromTs, Long.MAX_VALUE));
+      return CompletableFuture.completedFuture(ListAggregates.readArchive(archive == null ? new ArrayList<>() : archive, fromTs, Long.MAX_VALUE));
     }
   }
 

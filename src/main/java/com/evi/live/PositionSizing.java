@@ -34,12 +34,8 @@ public enum PositionSizing {
   CAREFUL, BIGGER;
 
   /** RuneLite's config UI renders enum dropdowns using toString(), so this is the visible label. */
-  @Override public String toString() {
-    return this == BIGGER ? "Bigger positions" : "Careful";
-  }
+  @Override public String toString() { return this == BIGGER ? "Bigger positions" : "Careful"; }
 
   /** The query parameter, or null when there is nothing to say (Careful changes nothing). */
-  String param() {
-    return this == BIGGER ? "bigger" : null;
-  }
+  String param() { return this == BIGGER ? "bigger" : null; }
 }

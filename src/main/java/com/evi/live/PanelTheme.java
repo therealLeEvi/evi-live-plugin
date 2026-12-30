@@ -13,7 +13,5 @@ public enum PanelTheme {
   RUNELITE, OLD_SCHOOL;
 
   /** RuneLite renders enum dropdowns with toString(), so this is the visible label. */
-  @Override public String toString() {
-    return this == OLD_SCHOOL ? "Old School (parchment)" : "RuneLite (default)";
-  }
+  @Override public String toString() { return this == OLD_SCHOOL ? "Old School (parchment)" : "RuneLite (default)"; }
 }

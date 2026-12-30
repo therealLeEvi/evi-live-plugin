@@ -1,13 +1,11 @@
 package com.evi.live;
 
 import java.awt.event.KeyEvent;
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
 import net.runelite.api.Client;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.input.KeyListener;
-import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.*;
 
 /**
  * Fills the currently-open GE quantity or price prompt with the cached suggestion, using the same
@@ -62,7 +60,7 @@ class SuggestionKeybindHandler {
     Suggestion s = geOffer.resolveOpenSuggestion(suggestionCache.get(), suggestionCache.extras(), openItemPriceCache.get());
     switch (geOffer.openFieldFor(s)) {
       case QUANTITY: if (fillValue(s.quantity)) suggestionCache.assisted(s, "quantity", s.quantity); break;
-      case BUY_PRICE: if (fillValue(s.buyPrice)) suggestionCache.assisted(s, "price", s.buyPrice); break;
+      case BUY_PRICE: if (fillValue(s.cardBuyPrice())) suggestionCache.assisted(s, "price", s.cardBuyPrice()); break;
       case SELL_PRICE: if (fillValue(s.sellPrice)) suggestionCache.assisted(s, "price", s.sellPrice); break;
       default: break;
     }

@@ -6,13 +6,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.NavigableSet;
-import java.util.TreeSet;
+import java.util.*;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.regex.*;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -51,32 +47,28 @@ public final class HourlyArchive {
   private final Filepath dir;
   private final Consumer<String> log;
 
-  public HourlyArchive(Filepath pricesDir, Consumer<String> log) {
-    this.dir = pricesDir.joinSegment(DIR);
+  HourlyArchive(Filepath pricesDir, Consumer<String> log) { this(pricesDir, DIR, log); }
+
+  /**
+   * The same store in another folder of {@code prices/}: the five-minute prices the price graph draws live in {@code prices/5m/},
+   * one file per five-minute period, with exactly the rules above (the file names still say "hour"; the folder says what they are).
+   */
+  HourlyArchive(Filepath pricesDir, String folder, Consumer<String> log) {
+    this.dir = pricesDir.joinSegment(folder);
     this.log = log;
   }
 
-  Filepath dir() {
-    return dir;
-  }
+  Filepath dir() { return dir; }
 
-  static String dataName(long ts) {
-    return "hour-" + ts + ".json.gz";
-  }
+  static String dataName(long ts) { return "hour-" + ts + ".json.gz"; }
 
-  static String noneName(long ts) {
-    return "hour-" + ts + ".none";
-  }
+  static String noneName(long ts) { return "hour-" + ts + ".none"; }
 
   /** Every hour with a data file, ascending. Re-listed from the folder each time, so another client's writes count. */
-  public NavigableSet<Long> storedHours() throws IOException {
-    return list(DATA);
-  }
+  NavigableSet<Long> storedHours() throws IOException { return list(DATA); }
 
   /** Every hour the Wiki answered with nothing usable. */
-  NavigableSet<Long> answeredEmpty() throws IOException {
-    return list(NONE);
-  }
+  NavigableSet<Long> answeredEmpty() throws IOException { return list(NONE); }
 
   /** TEST SEAM: told the hour folder just before it is listed; a test throws from it to stand for a folder that cannot be read. */
   interface ListSeam {
@@ -101,9 +93,7 @@ public final class HourlyArchive {
   }
 
   /** Whether this hour needs no fetch: stored, or answered empty (by this client or another). */
-  boolean done(long ts) {
-    return dir.joinSegment(dataName(ts)).exists() || dir.joinSegment(noneName(ts)).exists();
-  }
+  boolean done(long ts) { return dir.joinSegment(dataName(ts)).exists() || dir.joinSegment(noneName(ts)).exists(); }
 
   /**
    * Stores one hour. False when the file was already there (another client got it first, which is fine: the
@@ -121,7 +111,7 @@ public final class HourlyArchive {
   }
 
   static byte[] gzip(String text) throws IOException {
-    ByteArrayOutputStream out = new ByteArrayOutputStream(text.length() / 8 + 64);
+    var out = new ByteArrayOutputStream(text.length() / 8 + 64);
     try (GZIPOutputStream z = new GZIPOutputStream(out)) {
       z.write(text.getBytes(StandardCharsets.UTF_8));
     }
@@ -178,6 +168,8 @@ public final class HourlyArchive {
    */
   int prune(long oldestKept, long nowMs) throws IOException {
     if (!dir.isDirectory()) return 0;
+    ListSeam seam = listSeam;
+    if (seam != null) seam.listing(dir);
     List<Filepath> doomed = new ArrayList<>();
     try (Stream<Filepath> s = dir.walk(1)) {
       s.forEach(f -> {

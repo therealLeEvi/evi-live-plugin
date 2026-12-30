@@ -1,34 +1,14 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.CostBasis;
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.ImportedFlip;
-import com.evi.live.journal.ManualFlip;
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.Profit;
-import com.evi.live.journal.StoreState;
-import com.evi.live.journal.Tax;
-import com.evi.live.market.HourBucket;
-import com.evi.live.market.ItemCatalog;
-import com.evi.live.market.LatestPrices;
-import com.evi.live.market.MarketAggregates;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
+import com.evi.live.market.*;
+import com.google.gson.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.SortedMap;
-import java.util.TreeMap;
-import java.util.function.Consumer;
-import java.util.function.Function;
+import java.util.*;
+import java.util.function.*;
 
 /**
  * ONE SUGGESTION REQUEST, decided: the self-contained port of bridge/server.mjs's GET /api/suggestion handler -- the order
@@ -76,9 +56,9 @@ public final class Engine {
   /** MinProfitTier's own rungs, highest first: the reachable probe only ever names a setting the player can pick. */
   private static final double[] REACHABLE_RUNGS = {2000000, 1000000, 500000, 200000, 100000, 1};
   /** MAX_POSITIONS: the most positions EVI suggests at once, whatever a caller asks for. */
-  public static final int MAX_POSITIONS = 3;
+  static final int MAX_POSITIONS = 3;
   /** How many held-back rows the answer carries (the rest go to the suggestion log only). */
-  public static final int HELD_BACK_SHOWN = 3;
+  static final int HELD_BACK_SHOWN = 3;
   private static final String MEMBERS_NOTE = " Note: this is a members item, so it can only be traded on a members world -- not this one.";
 
   // ========================================================================================== the inputs
@@ -105,20 +85,14 @@ public final class Engine {
     }
 
     /** The first value of {@code name}, or null when absent. */
-    public String get(String name) {
-      return first.get(name);
-    }
+    public String get(String name) { return first.get(name); }
 
-    public boolean has(String name) {
-      return first.containsKey(name);
-    }
+    public boolean has(String name) { return first.containsKey(name); }
 
-    private static int hex(char c) {
-      return Character.digit(c, 16);
-    }
+    private static int hex(char c) { return Character.digit(c, 16); }
 
     static String decode(String s) {
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      var out = new ByteArrayOutputStream();
       for (int i = 0; i < s.length(); i++) {
         char c = s.charAt(i);
         if (c == '+') out.write(' ');
@@ -156,20 +130,19 @@ public final class Engine {
     public final boolean captureCap;
     /** The opt-in half-tax margin bar on 50m+ items in the no-history tiers (2 Nov 2026; see Gates.noHistoryMultipleFor). */
     public final boolean gearHalfTax;
+    /** The opt-in 0.40 window share for Bigger positions (11 Dec 2026; see Policy.BIGGER_POSITIONS_WIDE_SHARE). */
+    public final boolean biggerShare40;
 
     private static final double MAX_SAFE_INTEGER = 9007199254740991.0;
-    public static final Prefs DEFAULT = new Prefs("any", Collections.emptyList(), 5, false, false);
+    public static final Prefs DEFAULT = new Prefs("any", Collections.emptyList(), 5, false, false, false);
 
-    public Prefs(String focus, List<Integer> blocked, double spread, boolean captureCap) {
-      this(focus, blocked, spread, captureCap, false);
-    }
-
-    public Prefs(String focus, List<Integer> blocked, double spread, boolean captureCap, boolean gearHalfTax) {
+    public Prefs(String focus, List<Integer> blocked, double spread, boolean captureCap, boolean gearHalfTax, boolean biggerShare40) {
       this.focus = Focus.FOCUSES.contains(focus) ? focus : "any";
       this.blocked = Collections.unmodifiableList(new ArrayList<>(blocked == null ? Collections.emptyList() : blocked));
-      this.spread = JsValues.isInteger(spread) && Math.abs(spread) <= MAX_SAFE_INTEGER ? Math.min(10, Math.max(1, spread)) : 5;
+      this.spread = isInteger(spread) && Math.abs(spread) <= MAX_SAFE_INTEGER ? Math.min(10, Math.max(1, spread)) : 5;
       this.captureCap = captureCap;
       this.gearHalfTax = gearHalfTax;
+      this.biggerShare40 = biggerShare40;
     }
 
     /**
@@ -195,13 +168,15 @@ public final class Engine {
       boolean captureCap = c != null && c.isJsonPrimitive() && c.getAsJsonPrimitive().isBoolean() && c.getAsBoolean();
       JsonElement g = o.get("gearHalfTax");
       boolean gearHalfTax = g != null && g.isJsonPrimitive() && g.getAsJsonPrimitive().isBoolean() && g.getAsBoolean();
-      return new Prefs(focus, blocked, spread == null ? Double.NaN : spread, captureCap, gearHalfTax);
+      JsonElement w = o.get("biggerShare40");
+      boolean biggerShare40 = w != null && w.isJsonPrimitive() && w.getAsJsonPrimitive().isBoolean() && w.getAsBoolean();
+      return new Prefs(focus, blocked, spread == null ? Double.NaN : spread, captureCap, gearHalfTax, biggerShare40);
     }
 
     private static Double safeInteger(JsonElement x) {
       if (x == null || !x.isJsonPrimitive() || !x.getAsJsonPrimitive().isNumber()) return null;
       double v = x.getAsDouble();
-      return JsValues.isInteger(v) && Math.abs(v) <= MAX_SAFE_INTEGER ? v : null;
+      return isInteger(v) && Math.abs(v) <= MAX_SAFE_INTEGER ? v : null;
     }
   }
 
@@ -268,7 +243,7 @@ public final class Engine {
     /** {@code thinMarketIndex()}: null when the archive is too short to have one. */
     public ThinMarket.Index thin;
     /** The crash watch: null when none runs (no crash demotions, no crash notes). */
-    public CrashWatch.Watch crashWatch;
+    public CrashWatch crashWatch;
     /** The player fill model: null for none (no fill sentence). */
     public FillModelSource fillModel;
   }
@@ -308,15 +283,15 @@ public final class Engine {
   public static final class Hooks {
     public SellSeries sellSeries;
     public ForecastHook forecast;
-    public CushionHook cushion;
-    public CorrelationHook correlation;
+    CushionHook cushion;
+    CorrelationHook correlation;
   }
 
   // ========================================================================================== the answer
 
   /** One {@code heldBack} row: a held-back pick (sell support), or an item and why (correlation, "Best of both"). */
-  public static final class HeldBack {
-    public final Pick pick;
+  static final class HeldBack {
+    final Pick pick;
     public final int itemId;
     public final String reason;
 
@@ -333,28 +308,35 @@ public final class Engine {
     }
   }
 
-  /** One running offer's fill estimate ({@code slotFill}). The id is the number the plugin sent, which may name no item. */
-  public static final class SlotFill {
-    public final double itemId;
-    public final long estimatedFillMinutes;
-    public final boolean likelyToFillInTime;
+  /** {@code slotBids}: a running offer's item whose market buy price is stretched -- its usual price and the line for a buy offer at or above it. */
+  static final class SlotBid {
+    public final int itemId;
+    public final long price, abovePct;
+    final String message;
 
-    SlotFill(double itemId, long estimatedFillMinutes, boolean likelyToFillInTime) {
+    SlotBid(int itemId, Stretch.Bid bid) {
       this.itemId = itemId;
-      this.estimatedFillMinutes = estimatedFillMinutes;
-      this.likelyToFillInTime = likelyToFillInTime;
+      this.price = bid.price;
+      this.abovePct = bid.abovePct;
+      this.message = Stretch.bidWaiting(bid);
     }
   }
 
+  /** One running offer's fill estimate ({@code slotFill}). The id is the number the plugin sent, which may name no item. */
+  @RequiredArgsConstructor
+  static final class SlotFill {
+    public final double itemId;
+    final long estimatedFillMinutes;
+    final boolean likelyToFillInTime;
+  }
+
   /** {@code slots}: the GE's capacity on this poll, the sell reserve, and the items the bridge believes are held. */
-  public static final class Slots {
-    public final Integer free;
-    public final Integer collectable;
-    public final boolean full;
-    public final boolean tight;
-    public final int sellSlotsOwed;
-    public final boolean buysHeldForExits;
-    public final List<Integer> positionItems;
+  static final class Slots {
+    final Integer free, collectable;
+    final boolean full, tight;
+    final int sellSlotsOwed;
+    final boolean buysHeldForExits;
+    final List<Integer> positionItems;
 
     Slots(GeSlots.Capacity c, int sellSlotsOwed, boolean buysHeldForExits, List<Integer> positionItems) {
       this.free = c.free;
@@ -368,37 +350,22 @@ public final class Engine {
   }
 
   /** The best profit reachable at a lower MinProfitTier rung, when nothing passed the chosen floor. A statement, never advice. */
-  public static final class Reachable {
+  @RequiredArgsConstructor
+  static final class Reachable {
     public final String name;
     public final int itemId;
-    public final double profit;
-    public final double atMinimum;
+    public final double profit, atMinimum;
     /**
      * 10 Nov 2026: the STEADY total a market pick's floor was judged on (MarketTier: min(net, netRank) x quantity), only when
      * it is LOWER than {@link #profit}; null otherwise (and then absent from the response -- the old bytes).
      */
-    public final Double steadyProfit;
-
-    Reachable(String name, int itemId, double profit, double atMinimum) {
-      this(name, itemId, profit, atMinimum, null);
-    }
-
-    Reachable(String name, int itemId, double profit, double atMinimum, Double steadyProfit) {
-      this.name = name;
-      this.itemId = itemId;
-      this.profit = profit;
-      this.atMinimum = atMinimum;
-      this.steadyProfit = steadyProfit;
-    }
+    final Double steadyProfit;
   }
 
   /** The player's own best history pick, named because the floor -- not an empty history -- passed it over. */
-  public static final class FellThrough {
+  @RequiredArgsConstructor
+  static final class FellThrough {
     public final String name;
-
-    FellThrough(String name) {
-      this.name = name;
-    }
   }
 
   /**
@@ -406,22 +373,24 @@ public final class Engine {
    * diagnostics the suggestion log records and the plugin never sees. A failed request ({@link #error} set) carries
    * nothing else, as the bridge's 502 does.
    */
+  @RequiredArgsConstructor
   public static final class Response {
     public final String error;
     public Pick suggestion;
-    public final List<Pick> additional = new ArrayList<>();
-    public ItemPrice openItemPrice;
-    public final List<ItemPrice> slotPrices = new ArrayList<>();
-    public final List<SlotFill> slotFill = new ArrayList<>();
-    public List<AdviceNote> relistAdvice = new ArrayList<>();
-    public Slots slots;
+    final List<Pick> additional = new ArrayList<>();
+    ItemPrice openItemPrice;
+    final List<ItemPrice> slotPrices = new ArrayList<>();
+    final List<SlotBid> slotBids = new ArrayList<>();
+    final List<SlotFill> slotFill = new ArrayList<>();
+    List<AdviceNote> relistAdvice = new ArrayList<>();
+    Slots slots;
     public Profit profit;
-    public Reachable reachable;
-    public FellThrough fellThroughFromHistory;
+    Reachable reachable;
+    FellThrough fellThroughFromHistory;
     /** The first {@link #HELD_BACK_SHOWN} rows of {@link #heldBackAll}. */
-    public List<HeldBack> heldBack = new ArrayList<>();
+    List<HeldBack> heldBack = new ArrayList<>();
     /** LOG ONLY: every row held back on this poll. */
-    public List<HeldBack> heldBackAll = new ArrayList<>();
+    List<HeldBack> heldBackAll = new ArrayList<>();
     /** LOG ONLY: buy picks the sell-support check demoted on this poll, whichever pick ended up shown. */
     public final List<Pick> demotedPicks = new ArrayList<>();
     /**
@@ -432,25 +401,17 @@ public final class Engine {
      */
     public Map<Integer, Double> inventoryRead;
     /** LOG ONLY: the cash READING (not the cap), null when none was sent. */
-    public Double cashReading;
+    Double cashReading;
     /** For a failed request that was not a missing input: what failed (never sent to the plugin). */
-    public final RuntimeException cause;
+    final RuntimeException cause;
 
-    Response(String error, RuntimeException cause) {
-      this.error = error;
-      this.cause = cause;
-    }
 
-    public boolean failed() {
-      return error != null;
-    }
+    public boolean failed() { return error != null; }
   }
 
   /** What the bridge's catch turns into a 502: a market input the request needs is missing. */
   static final class Unavailable extends RuntimeException {
-    Unavailable(String message) {
-      super(message);
-    }
+    Unavailable(String message) { super(message); }
   }
 
   // ========================================================================================== decide
@@ -514,21 +475,15 @@ public final class Engine {
     LatestPrices latest;
     HourBucket volumes;
     double minProfit;
-    boolean minProfitChosen;
-    boolean requireMarginOverTax;
-    Double maxSpend;
-    Double target;
+    boolean minProfitChosen, requireMarginOverTax;
+    Double maxSpend, target;
     String risk;
     LevelSettings level;
-    String forecastHorizon;
-    String forecastPolicy;
-    boolean requireCushion;
-    boolean taxFreeOnly;
-    boolean bigger;
+    String forecastHorizon, forecastPolicy;
+    boolean requireCushion, taxFreeOnly, bigger;
     double maxStackShare;
     Sizing.ItemGate gate = Sizing.ItemGate.NONE;
-    Set<Integer> blocklist;
-    Set<Integer> exposure;
+    Set<Integer> blocklist, exposure;
     boolean includeMarket;
     String wantSource;
     MarketTier.Ranking marketRanking;
@@ -573,7 +528,7 @@ public final class Engine {
       taxFreeOnly = "starter".equals(q.get("profile"));
       requireCushion = "1".equals(q.get("cushion"));
       bigger = "bigger".equals(q.get("sizing"));
-      GeSlots.Capacity capacity = GeSlots.slotCapacity(q.get("freeSlots"), q.get("collectable"));
+      var capacity = GeSlots.slotCapacity(q.get("freeSlots"), q.get("collectable"));
       boolean geFull = capacity.full;
       String sourceParam = q.get("source");
       wantSource = "market".equals(sourceParam) || "both".equals(sourceParam) ? sourceParam : "history";
@@ -584,19 +539,19 @@ public final class Engine {
       Set<Integer> confirmedHeld = new LinkedHashSet<>();
       addItemIds(confirmedHeld, q.get("heldPositions"));
       List<Integer> positionItems = view.positionItems();
-      GeSlots.Exposure ex = view.slotExposure(confirmedHeld);
+      var ex = view.slotExposure(confirmedHeld);
       exposure = new LinkedHashSet<>(ex.exposure);
       int sellSlotsOwed = ex.sellSlotsOwed;
       boolean buysHeldForExits = capacity.free != null && !geFull && capacity.free <= sellSlotsOwed;
       double holdBuyPriceParam = number(q.get("holdBuyPrice"));
-      double holdBuyPrice = JsValues.isFinite(holdBuyPriceParam) && holdBuyPriceParam > 0 ? holdBuyPriceParam : Double.NaN;
+      double holdBuyPrice = isFinite(holdBuyPriceParam) && holdBuyPriceParam > 0 ? holdBuyPriceParam : Double.NaN;
 
       // --- the holding tier: the plugin's live signal, then the journal's open position for THIS account
       Pick suggestion = null;
       if (!geFull) suggestion = holdingOf(number(q.get("holdItemId")), number(q.get("holdQty")), emptyAsNull(q.get("holdName")),
         emptyAsNull(q.get("holdBuyId")), holdBuyPrice, null);
       if (suggestion == null && !geFull) {
-        FifoMatcher.OpenPosition open = view.pickPersistentOpenPosition(blocklist);
+        var open = view.pickPersistentOpenPosition(blocklist);
         if (open != null) {
           suggestion = holdingOf(open.itemId, open.remaining, open.item, open.buyId, open.unitCost, open.endedUnseen);
           if (suggestion != null) suggestion.persisted = true;
@@ -611,7 +566,7 @@ public final class Engine {
         for (String pair : (raw == null ? "" : raw).split(",", -1)) {
           String[] parts = pair.split(":", -1);
           double id = parseInt(parts[0]), qty = parts.length > 1 ? parseInt(parts[1]) : Double.NaN;
-          if (!(JsValues.isFinite(id) && id > 0 && JsValues.isFinite(qty) && qty > 0)) continue;
+          if (!(isFinite(id) && id > 0 && isFinite(qty) && qty > 0)) continue;
           anyInventory = true; // Object.keys(inventory).length counts an id past an item id's range too
           Integer item = itemIdOf(id);
           if (item != null) inventory.put(item, (long) qty); // past the range: no price, so never offered
@@ -620,7 +575,7 @@ public final class Engine {
         if (anyInventory) inventoryRead = read;
         if (anyInventory) {
           ItemCatalog catalog = catalog();
-          HoldingTiers.InventoryOptions o = new HoldingTiers.InventoryOptions();
+          var o = new HoldingTiers.InventoryOptions();
           Set<Integer> inventoryBlocklist = new LinkedHashSet<>(blocklist);
           inventoryBlocklist.addAll(journal.personalUseItemIds);
           o.blocklist = inventoryBlocklist;
@@ -642,7 +597,7 @@ public final class Engine {
       Reachable reachable = null;
       FellThrough fellThrough = null;
       if (suggestion == null && !geFull && !buysHeldForExits && includeMarket) {
-        MarketTier.Ranking ranking = ranking();
+        var ranking = ranking();
         // Its OWN copy of the blocklist: the chain adds to the set it is handed.
         Pick marketPick = marketChain(sr -> bl -> ranking.rankAt(bl, maxSpend, minProfit, sr), support(minProfit), new LinkedHashSet<>(blocklist),
           this::holdBack, demotedPicks::add);
@@ -671,12 +626,12 @@ public final class Engine {
         else {
           Worth own = worthOf(historyPick), wide = worthOf(suggestion);
           if (own.value >= wide.value) {
-            heldBack.add(new HeldBack(suggestion.itemId, "A market-wide pick worth about " + JsValues.gp(wide.value) + " gp, set aside for your own "
-              + historyPick.name + " at about " + JsValues.gp(own.value) + " gp."));
+            heldBack.add(new HeldBack(suggestion.itemId, "A market-wide pick worth about " + gp(wide.value) + " gp, set aside for your own "
+              + historyPick.name + " at about " + gp(own.value) + " gp."));
             suggestion = historyPick;
           } else {
-            heldBack.add(new HeldBack(historyPick.itemId, "Your own " + historyPick.name + " is worth about " + JsValues.gp(own.value)
-              + " gp at the price buyers are paying, against " + JsValues.gp(wide.value) + " gp for this market-wide pick, so EVI set your history aside this time."));
+            heldBack.add(new HeldBack(historyPick.itemId, "Your own " + historyPick.name + " is worth about " + gp(own.value)
+              + " gp at the price buyers are paying, against " + gp(wide.value) + " gp for this market-wide pick, so EVI set your history aside this time."));
           }
         }
       }
@@ -705,12 +660,12 @@ public final class Engine {
           steppedDown = true;
           suggestion.belowUsualBar = minProfit;
           suggestion.reasoning = (suggestion.reasoning != null && !suggestion.reasoning.isEmpty() ? suggestion.reasoning + " " : "")
-            + "Smaller than usual: nothing reached the " + JsValues.gp(minProfit)
+            + "Smaller than usual: nothing reached the " + gp(minProfit)
             + " gp Auto is aiming for with this cash stack, so this is the best trade available right now. Every safety check still applies to it.";
         }
       }
       // --- further positions, only when asked for: each ranked on the cash still unspent, through every check
-      Response out = new Response(null, null);
+      var out = new Response(null, null);
       int wantPositions = positionsWanted(q.get("maxSuggestions"));
       if (suggestion != null && wantPositions > 1 && !geFull && !buysHeldForExits) {
         int slotsLeft = capacity.free == null ? wantPositions - 1 : Math.max(0, capacity.free - sellSlotsOwed - 1);
@@ -739,10 +694,10 @@ public final class Engine {
       }
       // --- the open offer's own price, with what this account paid for it
       double openItemId = number(q.get("openItemId"));
-      ItemPrice openItemPrice = JsValues.isFinite(openItemId) ? Prices.lookupItemPrice(latest, openItemId) : null;
+      ItemPrice openItemPrice = isFinite(openItemId) ? Prices.lookupItemPrice(latest, openItemId) : null;
       if (openItemPrice != null) {
         double unitCost = Double.NaN, heldQty = 1;
-        if (number(q.get("holdItemId")) == openItemId && JsValues.isFinite(holdBuyPrice)) {
+        if (number(q.get("holdItemId")) == openItemId && isFinite(holdBuyPrice)) {
           unitCost = holdBuyPrice;
           double hq = number(q.get("holdQty"));
           heldQty = Double.isNaN(hq) || hq == 0 ? 1 : hq; // Number(x) || 1
@@ -761,9 +716,13 @@ public final class Engine {
       for (String pair : (slots == null ? "" : slots).split(",", -1)) {
         String[] parts = pair.split(":", -1);
         double id = parseInt(parts[0]), remaining = parts.length > 1 ? parseInt(parts[1]) : Double.NaN;
-        if (!(JsValues.isFinite(id) && id > 0 && JsValues.isFinite(remaining) && remaining > 0)) continue;
+        if (!(isFinite(id) && id > 0 && isFinite(remaining) && remaining > 0)) continue;
         ItemPrice p = Prices.lookupItemPrice(latest, id);
         if (p != null) out.slotPrices.add(p);
+        if (p != null && market.stretch != null) {
+          var bid = Stretch.bidOf(Stretch.of(market.stretch.get(p.itemId), p.buyPrice), p.buyPrice);
+          if (bid != null) out.slotBids.add(new SlotBid(p.itemId, bid));
+        }
         if (target != null) {
           Integer item = itemIdOf(id); // volumes[String(id)]: an id past the range has no row
           Sizing.OfferFill f = Sizing.estimateOfferFill(remaining, item == null ? null : VolumeRow.of(volumes, item), target);
@@ -790,7 +749,7 @@ public final class Engine {
         }
       }
       // --- the advice channel, for THIS account only
-      AdviceNotes.Inputs advice = new AdviceNotes.Inputs();
+      var advice = new AdviceNotes.Inputs();
       advice.view = view;
       advice.marketLatest = latest;
       advice.targetDurationMinutes = target;
@@ -835,7 +794,7 @@ public final class Engine {
       out.heldBack = Collections.unmodifiableList(new ArrayList<>(heldBack.subList(0, Math.min(HELD_BACK_SHOWN, heldBack.size()))));
       out.demotedPicks.addAll(demotedPicks);
       out.inventoryRead = inventoryRead == null ? null : Collections.unmodifiableMap(inventoryRead);
-      out.cashReading = JsValues.isFinite(cashParam) && cashParam >= 0 ? cashParam : null;
+      out.cashReading = isFinite(cashParam) && cashParam >= 0 ? cashParam : null;
       return out;
     }
 
@@ -854,7 +813,7 @@ public final class Engine {
       if (marketRanking != null) return marketRanking;
       ItemCatalog catalog = catalog();
       if (volumes == null) throw new Unavailable("the latest hour's volumes are not available");
-      MarketTier.Options shared = new MarketTier.Options();
+      var shared = new MarketTier.Options();
       shared.targetDurationMinutes = target == null ? Double.NaN : target;
       shared.now = now;
       shared.maxStackShare = maxStackShare;
@@ -866,7 +825,7 @@ public final class Engine {
       shared.captureCap = prefs.captureCap;
       shared.gearHalfTax = prefs.gearHalfTax;
       if (bigger) {
-        shared.volumeWindowShare = Policy.BIGGER_POSITIONS_WINDOW_SHARE;
+        shared.volumeWindowShare = Policy.biggerWindowShare(prefs.biggerShare40);
         shared.minVolumeInWindow = Policy.BIGGER_POSITIONS_MIN_VOLUME_IN_WINDOW;
       }
       shared.gate = gate;
@@ -876,23 +835,21 @@ public final class Engine {
     }
 
     /** {@code onBlocked: rows => heldBack.push(...rows)}. */
-    void holdBack(List<PickChain.Blocked> rows) {
-      for (PickChain.Blocked b : rows) heldBack.add(row(b));
-    }
+    void holdBack(List<PickChain.Blocked> rows) { for (PickChain.Blocked b : rows) heldBack.add(row(b)); }
 
     /** server.mjs's holdingOf: the reminder, unless that item is already listed by this account, and only if it should pre-empt. */
     Pick holdingOf(double holdItemId, double holdQty, String name, String buyId, double buyPrice, FifoMatcher.EndedUnseenMark endedUnseen) {
-      if (!JsValues.isFinite(holdItemId) || holdItemId <= 0 || !JsValues.isFinite(holdQty) || holdQty <= 0) return null;
+      if (!isFinite(holdItemId) || holdItemId <= 0 || !isFinite(holdQty) || holdQty <= 0) return null;
       Integer item = itemIdOf(holdItemId); // latestPrices[String(id)]: only a whole id in range names an item
       if (item == null) return null;
-      Pick s = HoldingTiers.computeHoldingSuggestion(latest, item, JsValues.exactLong(holdQty), name, buyId, buyPrice, endedUnseen);
+      Pick s = HoldingTiers.computeHoldingSuggestion(latest, item, exactLong(holdQty), name, buyId, buyPrice, endedUnseen);
       if (s == null) return null;
       if (view.hasLiveSellOffer(s.itemId)) return null;
       return HoldingTiers.holdingPreempts(s, minProfit) ? s : null;
     }
 
     HistoryTier.Options historyOptions(double mp, Set<Integer> bl, Double spend) {
-      HistoryTier.Options o = new HistoryTier.Options();
+      var o = new HistoryTier.Options();
       o.minProfit = mp;
       o.blocklist = bl;
       o.risk = risk;
@@ -902,7 +859,7 @@ public final class Engine {
       o.maxStackShare = maxStackShare;
       o.typicalVolumes = market.typicalVolumes;
       o.captureCap = prefs.captureCap;
-      if (bigger) o.volumeWindowShare = Policy.BIGGER_POSITIONS_WINDOW_SHARE;
+      if (bigger) o.volumeWindowShare = Policy.biggerWindowShare(prefs.biggerShare40);
       o.gate = gate;
       o.requireMarginOverTax = requireMarginOverTax;
       return o;
@@ -916,7 +873,7 @@ public final class Engine {
     /** One pickWithForecast: the request's forecast, cushion and correlation, and sell support at {@code support}'s bar. */
     PickChain.Options chain(PickChain.Rank rank, PickChain.SupportHook support, Set<Integer> bl, Consumer<List<PickChain.Blocked>> onBlocked,
                             Consumer<Pick> onDemoted) {
-      PickChain.Options c = new PickChain.Options();
+      var c = new PickChain.Options();
       c.rank = rank;
       c.forecastFor = hooks.forecast == null ? null : itemId -> {
         try {
@@ -966,7 +923,7 @@ public final class Engine {
      * something back; the held-back items are already on {@code bl}, so each pass ranks the next candidates through every
      * check at the same minimum. A first pass that returns a pick, or holds nothing back, is exactly the old behaviour.
      */
-    Pick marketChain(java.util.function.DoubleFunction<PickChain.Rank> rankFor, PickChain.SupportHook support, Set<Integer> bl,
+    Pick marketChain(DoubleFunction<PickChain.Rank> rankFor, PickChain.SupportHook support, Set<Integer> bl,
                      Consumer<List<PickChain.Blocked>> outer, Consumer<Pick> onDemoted) {
       int[] held = {0};
       Consumer<List<PickChain.Blocked>> onBlocked = rows -> {
@@ -974,9 +931,23 @@ public final class Engine {
         if (outer != null) outer.accept(rows);
       };
       Pick pick = PickChain.pick(chain(rankFor.apply(ranking().spreadRank()), support, bl, onBlocked, onDemoted));
+      boolean fromTop = ranking().spreadRank() == 0;
       while (pick == null && held[0] > 0) {
         held[0] = 0;
+        fromTop = true;
         pick = PickChain.pick(chain(rankFor.apply(0), support, bl, onBlocked, onDemoted));
+      }
+      // server.mjs marketChain, 2 Dec 2026 (try from the top before settling for a warned pick): a pass that started at the
+      // account's offset and found only demoted candidates runs again from rank 0 on the same blocklist, and keeps running
+      // while a pass holds something back. Only a pick that passes every check replaces the warned one.
+      if (pick != null && Boolean.TRUE.equals(pick.demoted) && !fromTop) {
+        held[0] = 0;
+        Pick clean = PickChain.pick(chain(rankFor.apply(0), support, bl, onBlocked, onDemoted));
+        while (clean == null && held[0] > 0) {
+          held[0] = 0;
+          clean = PickChain.pick(chain(rankFor.apply(0), support, bl, onBlocked, onDemoted));
+        }
+        if (clean != null && !Boolean.TRUE.equals(clean.demoted)) pick = clean;
       }
       return pick;
     }
@@ -1024,10 +995,10 @@ public final class Engine {
      */
     PickChain.SupportHook support(double rankedAt) {
       return cand -> {
-        CrashWatch.Crash crashing = market.crashWatch == null ? null : market.crashWatch.isCrashing(cand.itemId);
-        if (crashing != null) return SafetyChecks.precheck(cand, crashing, null, target);
+        SellSupport.Result crashing = market.crashWatch == null ? null : market.crashWatch.hold(cand);
+        if (crashing != null) return crashing;
         try {
-          SellSupport.Result thin = SafetyChecks.precheck(cand, null, market.thin, target);
+          var thin = SafetyChecks.precheck(cand, market.thin, target);
           if (thin != null) return thin;
         } catch (Exception e) {
           // thinMarketIndex()'s own catch: no note
@@ -1046,16 +1017,10 @@ public final class Engine {
     }
 
     /** worthOf's answer: the value compared, the quoted spread, and the supported figure (rounded; null for no reading). */
+    @RequiredArgsConstructor
     static final class Worth {
-      final double value;
-      final double quoted;
+      final double value, quoted;
       final Double supported;
-
-      Worth(double value, double quoted, Double supported) {
-        this.value = value;
-        this.quoted = quoted;
-        this.supported = supported;
-      }
     }
 
     /**
@@ -1070,9 +1035,9 @@ public final class Engine {
       try {
         List<HourBucket> archived = archivedSince();
         if (hooks.sellSeries == null) { // the plugin: the archive is the series (SellSupport.readingFromArchive)
-          SellSupport.Detail d = SellSupport.readingFromArchive(archived, c.itemId, c.buyPrice, now);
-          if (d != null && d.netAtAverage != null && JsValues.isFinite(d.netAtAverage))
-            return new Worth(d.netAtAverage * qty, quoted, JsValues.jsRound(d.netAtAverage * qty));
+          var d = SellSupport.readingFromArchive(archived, c.itemId, c.buyPrice, now);
+          if (d != null && d.netAtAverage != null && isFinite(d.netAtAverage))
+            return new Worth(d.netAtAverage * qty, quoted, jsRound(d.netAtAverage * qty));
           return new Worth(quoted, quoted, null);
         }
         List<SellSupport.Point> series = seriesFor(c.itemId);
@@ -1080,8 +1045,8 @@ public final class Engine {
         if (series != null) for (SellSupport.Point p : series) if (p == null) return new Worth(quoted, quoted, null); // JS throws: caught
         SellSupport.Detail detail = SellSupport.sellPriceSupport(SellSupport.mergeArchiveHours(series == null ? new ArrayList<>() : series, archived, c.itemId),
           c.itemId, c.buyPrice, now);
-        if (detail != null && detail.netAtAverage != null && JsValues.isFinite(detail.netAtAverage))
-          return new Worth(detail.netAtAverage * qty, quoted, JsValues.jsRound(detail.netAtAverage * qty));
+        if (detail != null && detail.netAtAverage != null && isFinite(detail.netAtAverage))
+          return new Worth(detail.netAtAverage * qty, quoted, jsRound(detail.netAtAverage * qty));
       } catch (Exception e) {
         // the bridge's catch: the quoted spread
       }
@@ -1136,8 +1101,8 @@ public final class Engine {
         Reachable best = null;
         for (Pick c : candidates) {
           Worth w = worthOf(c);
-          Double profit = Policy.headlineProfitOf(JsValues.jsRound(w.quoted), w.supported == null ? Double.NaN : w.supported);
-          if (profit != null && JsValues.isFinite(profit) && profit > 0 && profit >= rung && (best == null || profit > best.profit)) {
+          Double profit = Policy.headlineProfitOf(jsRound(w.quoted), w.supported == null ? Double.NaN : w.supported);
+          if (profit != null && isFinite(profit) && profit > 0 && profit >= rung && (best == null || profit > best.profit)) {
             // 10 Nov 2026: server.mjs steadyProfitOf -- the steady total travels beside the headline when it is lower.
             Double steady = steadyProfitOf(c);
             best = new Reachable(c.name, c.itemId, profit, rung, steady != null && steady < profit ? steady : null);
@@ -1152,26 +1117,20 @@ public final class Engine {
   // ========================================================================================== the query, as server.mjs reads it
 
   /** {@code Number(searchParams.get(k))}: an absent parameter is Number(null), which is 0. */
-  static double number(String raw) {
-    return raw == null ? 0 : JsValues.toNumber(raw);
-  }
+  static double number(String raw) { return raw == null ? 0 : toNumber(raw); }
 
   /** {@code x || 0}. */
-  static double orZero(double d) {
-    return Double.isNaN(d) || d == 0 ? 0 : d;
-  }
+  static double orZero(double d) { return Double.isNaN(d) || d == 0 ? 0 : d; }
 
   /** {@code searchParams.get(k) || undefined}. */
-  static String emptyAsNull(String s) {
-    return s == null || s.isEmpty() ? null : s;
-  }
+  static String emptyAsNull(String s) { return s == null || s.isEmpty() ? null : s; }
 
   /**
    * JS {@code parseInt(s, 10)}: white space, a sign, then decimal digits, as the NUMBER they spell (2^32 + 561 stays
    * 4294967857, three hundred and ten digits are Infinity); nothing parseable is NaN.
    */
   static double parseInt(String s) {
-    String t = JsValues.trim(s);
+    String t = trim(s);
     int i = 0;
     boolean neg = false;
     if (i < t.length() && (t.charAt(i) == '+' || t.charAt(i) == '-')) neg = t.charAt(i++) == '-';
@@ -1187,15 +1146,13 @@ public final class Engine {
    * number it is, where it equals no item id -- so it is dropped here, never narrowed ((int) of 2^32 + 561 would WRAP onto
    * Nature rune; tier-query-ids-past-int-range pins this for every id a request carries).
    */
-  static Integer itemIdOf(double v) {
-    return JsValues.isInteger(v) && v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE ? (int) v : null;
-  }
+  static Integer itemIdOf(double v) { return isInteger(v) && v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE ? (int) v : null; }
 
   /** {@code (raw || '').split(',').map(s => parseInt(s, 10)).filter(Number.isFinite)}, into an item-id set. */
   static void addItemIds(Set<Integer> into, String raw) {
     for (String s : (raw == null ? "" : raw).split(",", -1)) {
       double v = parseInt(s);
-      if (!JsValues.isFinite(v)) continue;
+      if (!isFinite(v)) continue;
       Integer id = itemIdOf(v);
       if (id != null) into.add(id);
     }
@@ -1204,12 +1161,10 @@ public final class Engine {
   /** positionsWanted: 1 unless the player opted into more, clamped to {@link #MAX_POSITIONS}; anything unusable is 1. */
   static int positionsWanted(String raw) {
     double asked = number(raw);
-    if (!JsValues.isFinite(asked)) return 1;
+    if (!isFinite(asked)) return 1;
     return (int) Math.min(MAX_POSITIONS, Math.max(1, Math.floor(asked)));
   }
 
   /** A pick chain's held-back row as the bridge pushes it. */
-  static HeldBack row(PickChain.Blocked b) {
-    return b.pick != null ? new HeldBack(b.pick) : new HeldBack(b.itemId, b.reason);
-  }
+  static HeldBack row(PickChain.Blocked b) { return b.pick != null ? new HeldBack(b.pick) : new HeldBack(b.itemId, b.reason); }
 }

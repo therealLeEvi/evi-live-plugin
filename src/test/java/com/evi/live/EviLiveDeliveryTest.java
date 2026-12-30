@@ -47,7 +47,7 @@ public final class EviLiveDeliveryTest {
     set(p,"suggestionCache",new SuggestionCache());
     set(p,"openItemPriceCache",new OpenItemPriceCache());
     set(p,"freeSlots",free);set(p,"collectableSlots",collectable);
-    EviLivePanel panel=new EviLivePanel(()->{},()->{},()->{},()->{},()->{});
+    EviLivePanel panel=new EviLivePanel(()->{},()->{},()->{},()->{},()->{}, () -> { }, () -> { }, level -> { });
     set(p,"panel",panel);
     set(p,"answers",(AnswerSource)query->"{\"suggestion\":null}");
     poll.invoke(p,1L);
@@ -55,6 +55,12 @@ public final class EviLiveDeliveryTest {
     return ((javax.swing.JTextArea)get(panel,"suggestion")).getText();
   }
   @SuppressWarnings("unchecked")
+  static EviLivePlugin untouchedConfig()throws Exception {
+    EviLivePlugin p=new EviLivePlugin();
+    set(p,"config",new EviLiveConfig(){});
+    return p;
+  }
+
   public static void main(String[] args)throws Exception {
     // suggestionQuery()/sanitizeBlocklist(): built entirely from local config, never from observed
     // content, and must round-trip cleanly to the query string the bridge actually parses.
@@ -184,13 +190,6 @@ public final class EviLiveDeliveryTest {
       else if(v==SuggestionSource.HISTORY_ONLY)check("".equals(q),"Your history only must send neither the market flag nor a source: "+q);
       else check(("includeMarket=1&source="+v.param()).equals(q),"Each source must send its own value: "+v+" -> "+q);
     }
-    // The old setting is hidden and must no longer reach the query, whatever it still holds.
-    EviLivePlugin staleDuration=new EviLivePlugin();
-    set(staleDuration,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public TradeDuration tradeDuration(){return TradeDuration.FIVE;}
-      public boolean marginSafetyCushion(){return false;}
-    });
-    check("".equals(suggestionQuery.invoke(staleDuration)),"A value left in the retired duration setting must have no effect at all");
     // AUTO leaves the floor to the bridge (which applies a small one); NONE asks for none at all.
     EviLivePlugin noFloor=new EviLivePlugin();
     set(noFloor,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
@@ -199,26 +198,7 @@ public final class EviLiveDeliveryTest {
     });
     check("minProfit=1".equals(suggestionQuery.invoke(noFloor)),"\"No minimum (high risk)\" must send the smallest positive floor, so the bridge leaves it alone");
     check(MinProfitTier.AUTO.gp()==0,"AUTO sends nothing and lets the bridge choose");
-    // tradingProfile is RETIRED (6 Oct 2026): hidden, and never sent whatever is stored. Most
-    // existing installs hold a stored STARTER (the old default, which RuneLite wrote into their
-    // profile), so the case that matters is a STORED STARTER, asserted as whole query VALUES.
-    EviLivePlugin storedStarter=new EviLivePlugin();
-    set(storedStarter,"config",new EviLiveConfig(){
-      public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
-      public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public TradingProfile tradingProfile(){return TradingProfile.STARTER;}
-    });
-    check("".equals(suggestionQuery.invoke(storedStarter)),"A stored Starter profile must send nothing at all -- no profile=starter: "+suggestionQuery.invoke(storedStarter));
-    EviLivePlugin storedStarterDefaults=new EviLivePlugin();
-    set(storedStarterDefaults,"config",new EviLiveConfig(){
-      public TradingProfile tradingProfile(){return TradingProfile.STARTER;}
-    });
-    check("includeMarket=1&stackShare=25".equals(suggestionQuery.invoke(storedStarterDefaults)),"An otherwise-untouched config with a stored Starter must send exactly the new default query: "+suggestionQuery.invoke(storedStarterDefaults));
-    Method profileGetter=EviLiveConfig.class.getDeclaredMethod("tradingProfile");
-    net.runelite.client.config.ConfigItem profileItem=profileGetter.getAnnotation(net.runelite.client.config.ConfigItem.class);
-    check("tradingProfile".equals(profileItem.keyName()),"tradingProfile must keep its keyName, so a stored value still loads");
-    check(profileItem.hidden(),"tradingProfile must be hidden: the Starter profile is gone from the settings panel");
-    check(profileGetter.getReturnType()==TradingProfile.class,"tradingProfile must keep its enum return type, so a stored STARTER is still a valid value for the loader");
+    check("includeMarket=1&stackShare=25".equals(suggestionQuery.invoke(untouchedConfig())),"An untouched config must send exactly the default query");
     // Market-wide: ON by default under a NEW keyName (6 Oct 2026), so existing installs -- which all
     // hold a stored "false" under the old key, written by RuneLite on first load -- get it on too.
     // The old item stays, hidden, under its own keyName and type, so a stored value still loads.
@@ -307,7 +287,6 @@ public final class EviLiveDeliveryTest {
     check("members=0".equals(suggestionQuery.invoke(worldPlugin)),"A free-to-play world must send members=0");
     resetMethod.invoke(worldPlugin);
     check("".equals(suggestionQuery.invoke(worldPlugin)),"reset() (logout/world hop) must forget the world type");
-    check(TradeDuration.valueOf("SIXTY")==TradeDuration.SIXTY && TradeDuration.values()[4]==TradeDuration.SIXTY,"Existing constants keep their names so stored settings still load");
     // Loss fields from the bridge: null when unknown (Gson leaves boxed fields null), set for a losing sell.
     Gson lossGson=new Gson();
     Suggestion unknownCost=lossGson.fromJson("{\"itemId\":1,\"action\":\"sell\",\"sellPrice\":130,\"breakEvenPrice\":null,\"lossIfSoldNow\":null}",Suggestion.class);
@@ -728,9 +707,9 @@ public final class EviLiveDeliveryTest {
     // seconds, so without the dedupe one standing offer would notify about 1,800 times an hour --
     // and a notifier that cries wolf gets the whole plugin switched off.
     java.util.List<EviLivePlugin.AdviceCard> warnOne=java.util.Arrays.asList(
-      new EviLivePlugin.AdviceCard("warn","Below break-even","Varrock teleport","200 @ 1,500","The market is now BELOW your break-even."),
-      new EviLivePlugin.AdviceCard("caution","May not fill in time","Air rune","50,000","Running longer than your target."),
-      new EviLivePlugin.AdviceCard("info","You own this","Bagged nice tree","453","Shown because you own it."));
+      new EviLivePlugin.AdviceCard("warn","Below break-even","Varrock teleport","200 @ 1,500","The market is now BELOW your break-even.",0,null,null,null),
+      new EviLivePlugin.AdviceCard("caution","May not fill in time","Air rune","50,000","Running longer than your target.",0,null,null,null),
+      new EviLivePlugin.AdviceCard("info","You own this","Bagged nice tree","453","Shown because you own it.",0,null,null,null));
     java.util.Set<String> announced=new java.util.HashSet<>();
     check(EviLivePlugin.cardsToNotify(warnOne,false,announced).isEmpty(),"Off by default means no notification at all");
     java.util.List<EviLivePlugin.AdviceCard> first=EviLivePlugin.cardsToNotify(warnOne,true,announced);
@@ -741,11 +720,11 @@ public final class EviLiveDeliveryTest {
     check(EviLivePlugin.cardsToNotify(warnOne,true,announced).isEmpty(),"The same warning must never notify twice");
     // A figure ticking inside the same warning is not a new warning: the key excludes the message.
     java.util.List<EviLivePlugin.AdviceCard> moved=java.util.Arrays.asList(
-      new EviLivePlugin.AdviceCard("warn","Below break-even","Varrock teleport","200 @ 1,500","The market fell FURTHER below your break-even."));
+      new EviLivePlugin.AdviceCard("warn","Below break-even","Varrock teleport","200 @ 1,500","The market fell FURTHER below your break-even.",0,null,null,null));
     check(EviLivePlugin.cardsToNotify(moved,true,announced).isEmpty(),"A changed figure in the same warning must not re-fire");
     // A different item under the same label is a different warning and must be announced.
     java.util.List<EviLivePlugin.AdviceCard> otherItem=java.util.Arrays.asList(
-      new EviLivePlugin.AdviceCard("warn","Below break-even","Mystic robe top","3 @ 120,000","Also below your break-even."));
+      new EviLivePlugin.AdviceCard("warn","Below break-even","Mystic robe top","3 @ 120,000","Also below your break-even.",0,null,null,null));
     check(EviLivePlugin.cardsToNotify(otherItem,true,announced).size()==1,"The same warning about a DIFFERENT item must notify");
     // And a warning that has cleared can fire again if it returns -- that is what retainAll does.
     check(EviLivePlugin.currentAdviceKeys(otherItem).size()==1,"currentAdviceKeys must report what is on screen now");
@@ -753,7 +732,7 @@ public final class EviLiveDeliveryTest {
     // Nulls and empties must be inert rather than throwing, since this runs on every poll.
     check(EviLivePlugin.cardsToNotify(null,true,announced).isEmpty(),"A null card list must be inert");
     check(EviLivePlugin.cardsToNotify(java.util.Arrays.asList((EviLivePlugin.AdviceCard)null),true,announced).isEmpty(),"A null card must be skipped");
-    check(EviLivePlugin.cardsToNotify(java.util.Arrays.asList(new EviLivePlugin.AdviceCard("warn","L","N","F","")),true,new java.util.HashSet<>()).isEmpty(),"An empty message must not notify");
+    check(EviLivePlugin.cardsToNotify(java.util.Arrays.asList(new EviLivePlugin.AdviceCard("warn","L","N","F","",0,null,null,null)),true,new java.util.HashSet<>()).isEmpty(),"An empty message must not notify");
     check("".equals(EviLivePlugin.adviceKey(null)),"adviceKey(null) must not throw");
     // A new player with a small cash stack who sets a profit target out of its reach must be told
     // that the target is the reason, and what is actually reachable -- otherwise the panel looks the
@@ -819,6 +798,19 @@ public final class EviLiveDeliveryTest {
     // describes the four-slot bug a player found rather than the rule that replaced it.
     check(!EviLivePlugin.sellReserveMessage(2).contains("buying"),"In-progress buys never owe a slot, so the message must not say they do");
     check(EviLivePlugin.sellReserveMessage(null).contains("holding with no sell placed yet"),"An older bridge sending no count must still produce sensible wording");
+    // held back with nothing owed: a finished offer is in the way, not a reserve
+    EviLivePlugin.SlotState tightSlots=new EviLivePlugin.SlotState();tightSlots.buysHeldForExits=true;tightSlots.sellSlotsOwed=0;
+    check(EviLivePlugin.collectFirst(tightSlots),"held back with nothing owed a slot: the answer is to collect");
+    tightSlots.sellSlotsOwed=1;
+    check(!EviLivePlugin.collectFirst(tightSlots),"with an item owed a slot the reserve sentence stays");
+    tightSlots.sellSlotsOwed=null;
+    check(!EviLivePlugin.collectFirst(tightSlots),"an unknown count is not read as nothing owed");
+    tightSlots.sellSlotsOwed=0;tightSlots.buysHeldForExits=false;
+    check(!EviLivePlugin.collectFirst(tightSlots)&&!EviLivePlugin.collectFirst(null),"not held back, or no slot answer: not this case");
+    check(EviLivePlugin.collectFirstMessage(1).contains("a finished offer is waiting to be collected. Collect it"),"one finished offer, said as one");
+    check(EviLivePlugin.collectFirstMessage(2).contains("2 finished offers are waiting to be collected. Collect one"),"several, counted");
+    check(EviLivePlugin.collectFirstMessage(-1).contains("a finished offer is waiting"),"an unknown count names no number");
+    check(!EviLivePlugin.collectFirstMessage(1).matches(".*\\d.*")&&!EviLivePlugin.collectFirstMessage(1).contains("selling"),"it names no slot total and no reserve");
     // Gson must accept the bridge's slots object, including an older build that omits it entirely.
     EviLivePlugin.SuggestionResponse withSlots=new Gson().fromJson("{\"suggestion\":null,\"slots\":{\"free\":2,\"collectable\":0,\"sellSlotsOwed\":3,\"buysHeldForExits\":true}}",EviLivePlugin.SuggestionResponse.class);
     check(withSlots.slots!=null && withSlots.slots.buysHeldForExits && withSlots.slots.sellSlotsOwed==3,"The slots object must parse");
@@ -869,6 +861,28 @@ public final class EviLiveDeliveryTest {
     capacitySlots[3].state="EMPTY";capacitySlots[3].itemId=0;capacitySlots[3].total=0;capacitySlots[3].filled=0;
     refresh.invoke(slotPlugin);
     check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=1&collectable=0"),"Collecting frees the slot again, with no separate bookkeeping");
+    // a free-to-play character: three slots, the other five locked and read as EMPTY
+    check(EviLivePlugin.usableSlots(false,0)==3,"a free world and a character that is not a member: three slots");
+    check(EviLivePlugin.usableSlots(true,0)==8&&EviLivePlugin.usableSlots(false,1)==8,"one reading alone never locks a slot");
+    check(EviLivePlugin.usableSlots(null,0)==8&&EviLivePlugin.usableSlots(false,null)==8&&EviLivePlugin.usableSlots(null,null)==8,"an unknown reading never locks a slot");
+    for(int i=3;i<8;i++){capacitySlots[i].state="EMPTY";capacitySlots[i].itemId=0;capacitySlots[i].total=0;capacitySlots[i].filled=0;}
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=5&collectable=0"),"a member with three offers up has five free slots");
+    set(slotPlugin,"usableSlots",3);
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=0&collectable=0"),"a free-to-play character with three offers up has NO free slot: the five locked ones are not counted");
+    capacitySlots[1].state="SOLD";capacitySlots[1].filled=10;
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=0&collectable=1"),"free-to-play: a finished offer is still something to collect");
+    capacitySlots[1].state="EMPTY";capacitySlots[1].itemId=0;capacitySlots[1].total=0;capacitySlots[1].filled=0;
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=1&collectable=0"),"free-to-play: an emptied usable slot is free");
+    capacitySlots[5].state="BOUGHT";capacitySlots[5].itemId=4151;capacitySlots[5].total=1;capacitySlots[5].filled=1;
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots=1&collectable=0"),"free-to-play: a finished offer in a locked slot makes no room when collected, so it is not one to collect");
+    set(slotPlugin,"usableSlots",8);
+    refresh.invoke(slotPlugin);
+    check(((String)suggestionQuery.invoke(slotPlugin)).contains("collectable=1"),"a member collects from that slot as from any other");
     capacitySlots[5]=null; // a slot never observed this session
     refresh.invoke(slotPlugin);
     check(!((String)suggestionQuery.invoke(slotPlugin)).contains("freeSlots="),"An incomplete slot snapshot must send no count at all rather than a fabricated one");
@@ -878,10 +892,10 @@ public final class EviLiveDeliveryTest {
     // offerDriftHint: pure, so tested directly rather than through a full poll round-trip.
     Method driftHint=EviLivePlugin.class.getDeclaredMethod("offerDriftHint",EviLivePlugin.ActiveOffer.class,Suggestion.class);
     driftHint.setAccessible(true);
-    EviLivePlugin.ActiveOffer buyOffer=new EviLivePlugin.ActiveOffer(11,97,true,"Buying item",300);
+    EviLivePlugin.ActiveOffer buyOffer=new EviLivePlugin.ActiveOffer(-1, 11, 97, true, "Buying item", 300);
     Suggestion priceFor11=new Suggestion();priceFor11.itemId=11;priceFor11.buyPrice=100;priceFor11.sellPrice=110;
     check(driftHint.invoke(null,buyOffer,priceFor11)==null,"A buy offer only 3% below the market's buyPrice must not be flagged (within OFFER_DRIFT_THRESHOLD)");
-    EviLivePlugin.ActiveOffer buyOfferFar=new EviLivePlugin.ActiveOffer(11,80,true,"Buying item",300);
+    EviLivePlugin.ActiveOffer buyOfferFar=new EviLivePlugin.ActiveOffer(-1, 11, 80, true, "Buying item", 300);
     String buyHint=(String)driftHint.invoke(null,buyOfferFar,priceFor11);
     // Shortened 1 Oct 2026: the sentence no longer repeats the item name or the two prices, because
     // the card above it already shows both (name as its title, prices in its figures row). What it
@@ -889,14 +903,14 @@ public final class EviLiveDeliveryTest {
     check(buyHint!=null && buyHint.contains("20%") && buyHint.contains("under the market"),"A buy offer well below the market must say how far under it is: "+buyHint);
     check(buyHint.toLowerCase().contains("relist"),"...and what to do about it: "+buyHint);
     check(!buyHint.contains("Buying item"),"The card already shows the item name; repeating it is what made these unreadable");
-    EviLivePlugin.ActiveOffer sellOffer=new EviLivePlugin.ActiveOffer(12,250,false,"Selling item",50);
+    EviLivePlugin.ActiveOffer sellOffer=new EviLivePlugin.ActiveOffer(-1, 12, 250, false, "Selling item", 50);
     Suggestion priceFor12=new Suggestion();priceFor12.itemId=12;priceFor12.buyPrice=190;priceFor12.sellPrice=200;
     String sellHint=(String)driftHint.invoke(null,sellOffer,priceFor12);
     check(sellHint!=null && sellHint.contains("over the market"),"A sell offer above the market must say so: "+sellHint);
     check(sellHint.contains("take the current price"),"...and must still offer selling now as the alternative, which is the useful half: "+sellHint);
     check(!sellHint.contains("Selling item"),"The card already shows the item name");
     check(driftHint.invoke(null,buyOffer,null)==null,"No live price for this item at all must never be flagged");
-    EviLivePlugin.ActiveOffer zeroPriceOffer=new EviLivePlugin.ActiveOffer(11,0,true,"Buying item",300);
+    EviLivePlugin.ActiveOffer zeroPriceOffer=new EviLivePlugin.ActiveOffer(-1, 11, 0, true, "Buying item", 300);
     check(driftHint.invoke(null,zeroPriceOffer,priceFor11)==null,"An offer with no set price yet must never be flagged");
 
     // offerFillHint: pure, reusing the bridge's rough volume-based estimate (see
@@ -1268,15 +1282,12 @@ public final class EviLiveDeliveryTest {
     // existing user. Changing names and tooltips is safe; this list must only ever grow -- EXCEPT the 4.0.0 switch-over, by
     // decision: the three hidden developer keys (journalCompare, shadowEngine, engineSource) went with the companion app,
     // and forecastHorizon was REPLACED by exitRiskCheck (its 1h/overnight values no longer exist; everyone starts at Off).
+    // importBridgeHistory (the companion app's old history, copied once), tradeDuration and tradingProfile (both hidden and without effect) went on 30 Dec 2026, by the maintainer's decision.
     check(keyNames.equals(new java.util.TreeSet<>(java.util.Arrays.asList(
       "suggestionKeybind","showSuggestionHint","minProfitTier","itemBlocklist","riskLevel","includeMarketSuggestions","riskLevelV2","includeMarketWide",
-      "tradingProfile","maxTradeShare","tradeDuration","tradePace","suggestionSource","suggestIdleInventory","exitRiskCheck","forecastPolicy","requireMarginAboveNoise","notifyAdvice","panelTheme","suggestionFocus",
-      "maxPositions","positionSizing","importBridgeHistory","shareInviteDismissedVersion"))),
+      "maxTradeShare","tradePace","suggestionSource","suggestIdleInventory","exitRiskCheck","forecastPolicy","requireMarginAboveNoise","notifyAdvice","panelTheme","suggestionFocus",
+      "maxPositions","positionSizing","importHistoryFile","shareInviteDismissedVersion","fiveMinuteGraph"))),
       "A setting's keyName changed or disappeared, which would reset it for existing users: "+keyNames);
-    // The import setting: renamed for players at 4.0.0, keyName kept (a stored "on" carries over).
-    net.runelite.client.config.ConfigItem importItem=EviLiveConfig.class.getDeclaredMethod("importBridgeHistory").getAnnotation(net.runelite.client.config.ConfigItem.class);
-    check("Import old trade history".equals(importItem.name()) && "importBridgeHistory".equals(importItem.keyName()),"The import setting reads \"Import old trade history\" under its old keyName: "+importItem.name());
-    check(!importItem.description().toLowerCase().contains("built-in engine") && !importItem.description().toLowerCase().contains("bridge"),"The import tooltip names no engine and no bridge: "+importItem.description());
     // No visible setting names the bridge, the companion app, the scanner or the dashboard (4.0.0 wording inventory).
     for(Method m:EviLiveConfig.class.getDeclaredMethods()) {
       net.runelite.client.config.ConfigItem it=m.getAnnotation(net.runelite.client.config.ConfigItem.class);

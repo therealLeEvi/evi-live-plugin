@@ -1,20 +1,14 @@
 package com.evi.live.market;
 
+import static com.evi.live.Texts.text;
+import lombok.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.NavigableSet;
-import java.util.Set;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
-import java.util.function.LongSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.regex.*;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import net.runelite.client.util.Filepath;
@@ -84,6 +78,10 @@ public final class PriceDataService {
   /** The shortest wait between two scheduler ticks, so no condition can ever turn into a busy loop. */
   static final long MIN_TICK_MS = 10;
   private static final int K_MAPPING = 0, K_LATEST = 1, K_HOUR = 2;
+  /** Five-minute prices (the price graph only): the period, how many are kept (24 hours), and their folder in {@code prices/}. */
+  static final long FIVE = 300;
+  static final int FIVE_SLOTS = 288;
+  static final String FIVE_DIR = "5m";
   private static final Pattern MAPPING = Pattern.compile("mapping-(\\d{1,9})\\.json\\.gz");
   /** The monotonic clock the plugin passes, in milliseconds. Only the difference between two readings means anything. */
   public static final LongSupplier MONOTONIC_MS = () -> Math.floorDiv(System.nanoTime(), 1_000_000L);
@@ -94,32 +92,26 @@ public final class PriceDataService {
    * 14 days of hourly history kept, 2.5 s between requests (the bridge's own polite pace), and the latest prices
    * once a minute while logged in (the Wiki's cache keeps /latest for 60 s, so faster buys nothing).
    */
-  public static final class Settings {
-    public final long gapMs;
-    public final long latestEveryMs;
-    public final int retentionHours;
+  @RequiredArgsConstructor
+  static final class Settings {
+    final long gapMs, latestEveryMs;
+    final int retentionHours;
     /** False in tests that step the scheduler by hand ({@link #step}). */
     final boolean autoSchedule;
 
-    public Settings(long gapMs, long latestEveryMs, int retentionHours) {
-      this(gapMs, latestEveryMs, retentionHours, true);
-    }
+    Settings(long gapMs, long latestEveryMs, int retentionHours) { this(gapMs, latestEveryMs, retentionHours, true); }
 
-    Settings(long gapMs, long latestEveryMs, int retentionHours, boolean autoSchedule) {
-      this.gapMs = gapMs;
-      this.latestEveryMs = latestEveryMs;
-      this.retentionHours = retentionHours;
-      this.autoSchedule = autoSchedule;
-    }
 
     public static final Settings DEFAULT = new Settings(2500, 60_000, 336);
   }
 
   /** What one scheduler step did. */
-  enum Work { MAPPING, LATEST, HOUR, WAIT, IDLE }
+  enum Work { MAPPING, LATEST, HOUR, FIVE, WAIT, IDLE }
 
   private final Filepath root;
   private final HourlyArchive archive;
+  /** The last 24 hours of five-minute prices, for the price graph. Never read by the readings the engine uses. */
+  private final HourlyArchive fiveArchive;
   private final WikiPriceClient wiki;
   /** Wall-clock time: hour buckets, the item list's day, the window, and the times published. */
   private final LongSupplier clock;
@@ -129,8 +121,7 @@ public final class PriceDataService {
   private final Settings settings;
   private final ScheduledThreadPoolExecutor executor;
   private volatile Thread thread;
-  private volatile boolean closed;
-  private volatile boolean loggedIn;
+  private volatile boolean closed, loggedIn;
   private volatile MarketSnapshot snapshot = MarketSnapshot.EMPTY;
 
   // ---- price-data thread only
@@ -187,6 +178,7 @@ public final class PriceDataService {
     Settings settings) {
     this.root = pluginDir.joinSegment(DIR);
     this.archive = new HourlyArchive(root, log);
+    this.fiveArchive = new HourlyArchive(root, FIVE_DIR, log);
     this.wiki = wiki;
     this.clock = clock;
     this.mono = monotonic;
@@ -205,16 +197,12 @@ public final class PriceDataService {
   }
 
   /** The newest hour that has closed and settled at {@code nowMs}: its start, in unix seconds (nextMissingFor's {@code newest}). */
-  static long newestClosedHour(long nowMs) {
-    return Math.floorDiv(Math.floorDiv(nowMs, 1000) - SETTLE_S, HOUR) * HOUR - HOUR;
-  }
+  static long newestClosedHour(long nowMs) { return Math.floorDiv(Math.floorDiv(nowMs, 1000) - SETTLE_S, HOUR) * HOUR - HOUR; }
 
   // ------------------------------------------------------------------------------------- any thread
 
   /** Loads what is on disk, then starts fetching. Returns at once; all of it runs on the price-data thread. */
-  public void start() {
-    start(null);
-  }
+  public void start() { start(null); }
 
   /**
    * As {@link #start()}, taking over from the service the previous {@code startUp()} made (null if none): nothing is
@@ -242,22 +230,18 @@ public final class PriceDataService {
   }
 
   /** Whether the client last said a player is logged in. */
-  public boolean isLoggedIn() {
-    return loggedIn;
-  }
+  boolean isLoggedIn() { return loggedIn; }
 
   /** What the layer knows now. Never blocks, never reads the disk. */
-  public MarketSnapshot snapshot() {
-    return snapshot;
-  }
+  public MarketSnapshot snapshot() { return snapshot; }
 
   /**
    * Every readable stored hour from {@code fromTs} (unix seconds) on, oldest first (the engine's recent-archive readings), read on the
    * price-data thread (the archive's files are touched nowhere else). Returns at once. Completes exceptionally when the layer
    * is shut down, or has not loaded yet (a previous generation still running, or no first tick). No request is made.
    */
-  public java.util.concurrent.CompletableFuture<java.util.List<HourBucket>> readHours(long fromTs) {
-    java.util.concurrent.CompletableFuture<java.util.List<HourBucket>> f = new java.util.concurrent.CompletableFuture<>();
+  public CompletableFuture<List<HourBucket>> readHours(long fromTs) {
+    CompletableFuture<List<HourBucket>> f = new CompletableFuture<>();
     if (closed) {
       f.completeExceptionally(new IllegalStateException("the price layer is shut down"));
       return f;
@@ -272,7 +256,44 @@ public final class PriceDataService {
           f.completeExceptionally(t);
         }
       });
-    } catch (java.util.concurrent.RejectedExecutionException e) {
+    } catch (RejectedExecutionException e) {
+      f.completeExceptionally(e);
+    }
+    return f;
+  }
+
+  /**
+   * THE PRICE GRAPH'S FIVE-MINUTE PRICES. While {@code follow} answers true (read at every scheduler step; the player's
+   * "Five-minute price graph" setting) AND a player is logged in, the layer also keeps the last 24 hours of the Wiki's
+   * all-items five-minute averages ({@code /5m?timestamp=}): the same request for every player, naming no item, through
+   * {@link WikiPriceClient} on this thread with the usual spacing and a back-off of its own. NEWEST FIRST, and only when no
+   * hour of the hourly history is waiting, so it can never hold up what the suggestions need. In steady running that is one
+   * request every five minutes; after a login, the periods missed, at most {@value #FIVE_SLOTS}. Stored in {@code prices/5m/}
+   * and pruned to 24 hours. The readings the engine uses never touch them. Off (the default here): never asked for.
+   */
+  public void followFiveMinutes(BooleanSupplier follow) { followFive = follow == null ? () -> false : follow; }
+
+  /**
+   * Every readable stored five-minute period from {@code fromTs} (unix seconds) on, oldest first, read on the price-data
+   * thread. Returns at once; completes exceptionally exactly as {@link #readHours} does. No request is made.
+   */
+  public CompletableFuture<List<HourBucket>> readFiveMinutes(long fromTs) {
+    CompletableFuture<List<HourBucket>> f = new CompletableFuture<>();
+    if (closed) {
+      f.completeExceptionally(new IllegalStateException("the price layer is shut down"));
+      return f;
+    }
+    try {
+      executor.execute(() -> {
+        try {
+          ioCheck();
+          if (predecessor != null || !loaded) throw new IllegalStateException("the price layer has not loaded its archive yet");
+          f.complete(fiveArchive.read(fromTs, Long.MAX_VALUE));
+        } catch (Throwable t) { // reaches the caller's future, never the game
+          f.completeExceptionally(t);
+        }
+      });
+    } catch (RejectedExecutionException e) {
       f.completeExceptionally(e);
     }
     return f;
@@ -284,42 +305,28 @@ public final class PriceDataService {
     executor.shutdown();
   }
 
-  public boolean isShutdown() {
-    return executor.isShutdown();
-  }
+  public boolean isShutdown() { return executor.isShutdown(); }
 
   /** True once shut down AND its thread has finished: nothing of this service can touch the network or the disk again. */
-  public boolean isTerminated() {
-    return executor.isTerminated();
-  }
+  boolean isTerminated() { return executor.isTerminated(); }
 
   /** Waits for the thread to finish after {@link #shutdown()}. Never call on the client thread. */
-  public boolean awaitTermination(long timeoutMs) throws InterruptedException {
-    return executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS);
-  }
+  boolean awaitTermination(long timeoutMs) throws InterruptedException { return executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS); }
 
   /** TESTS: runs one scheduler step on the price-data thread and says what it did. */
-  Work step() throws Exception {
-    return executor.submit(() -> tickOnce(clock.getAsLong())).get(60, TimeUnit.SECONDS);
-  }
+  Work step() throws Exception { return executor.submit(() -> tickOnce(clock.getAsLong())).get(60, TimeUnit.SECONDS); }
 
   /** TESTS: how long the scheduler would wait before its next tick if one finished now, worked out on the price-data thread. */
-  long delay() throws Exception {
-    return executor.submit(this::delayAfterTick).get(60, TimeUnit.SECONDS);
-  }
+  long delay() throws Exception { return executor.submit(this::delayAfterTick).get(60, TimeUnit.SECONDS); }
 
   /** TESTS: waits for everything queued so far. */
   void awaitIdle() throws Exception {
     executor.submit(() -> { }).get(60, TimeUnit.SECONDS);
   }
 
-  HourlyArchive archive() {
-    return archive;
-  }
+  HourlyArchive archive() { return archive; }
 
-  Thread thread() {
-    return thread;
-  }
+  Thread thread() { return thread; }
 
   private void submit(Runnable task) {
     if (closed) return;
@@ -331,7 +338,7 @@ public final class PriceDataService {
           log.accept("EVI prices: " + t);
         }
       });
-    } catch (java.util.concurrent.RejectedExecutionException e) {
+    } catch (RejectedExecutionException e) {
       // shut down meanwhile: nothing to do
     }
   }
@@ -359,7 +366,7 @@ public final class PriceDataService {
         }
         if (!closed && token == chain) schedule(delayAfterTick());
       }, Math.max(0, delayMs), TimeUnit.MILLISECONDS);
-    } catch (java.util.concurrent.RejectedExecutionException e) {
+    } catch (RejectedExecutionException e) {
       // shut down meanwhile
     }
   }
@@ -375,6 +382,7 @@ public final class PriceDataService {
     if (catalog == null || mappingStale(now)) due = Math.min(due, notBefore[K_MAPPING]);
     if (loggedIn) due = Math.min(due, Math.max(notBefore[K_LATEST], latestMono == Long.MIN_VALUE ? m : latestMono + settings.latestEveryMs));
     if (nextMissingHour(now) != null) due = Math.min(due, notBefore[K_HOUR]);
+    else if (wantsFive() && nextMissingFive(now) != null) due = Math.min(due, fiveNotBefore);
     long settles = (newestClosedHour(now) + 2 * HOUR + SETTLE_S) * 1000 + 1000; // when the next hour has settled: WALL time
     due = Math.min(due, m + (settles - now));
     due = Math.max(due, Math.max(m, nextAllowedAt)); // the spacing applies to whatever goes next
@@ -414,6 +422,12 @@ public final class PriceDataService {
       }
       long now = clock.getAsLong();
       prune(now);
+      try {
+        pruneFive(now); // five-minute prices age out even while the setting is off
+      } catch (IOException | RuntimeException e) {
+        // they are the graph's alone: a folder that cannot be read must never keep the engine's readings from being built
+        log.accept("EVI prices: could not tidy the five-minute price folder: " + e.getMessage());
+      }
       if (!stored.isEmpty()) rebuild(now);
     } catch (IOException e) {
       log.accept("EVI prices: could not read the price folder: " + e.getMessage());
@@ -436,6 +450,7 @@ public final class PriceDataService {
     if (w == Work.MAPPING) fetchMapping(now);
     else if (w == Work.LATEST) fetchLatest(now, m);
     else if (w == Work.HOUR) fetchHour(nextMissingHour(now));
+    else if (w == Work.FIVE) fetchFive(nextMissingFive(now), now);
     long after = clock.getAsLong();
     if (otherWroteNewer) adoptNewestFromDisk(after);
     if (rebuildDue(after, mono.getAsLong())) {
@@ -487,6 +502,9 @@ public final class PriceDataService {
     if (nextMissingHour(now) != null) {
       if (m >= notBefore[K_HOUR]) return Work.HOUR;
       held = true;
+    } else if (wantsFive() && nextMissingFive(now) != null) { // the graph's five-minute prices: only once no hour is waiting
+      if (m >= fiveNotBefore) return Work.FIVE;
+      held = true;
     }
     if (catalog != null && mappingStale(now)) { // a day-old list: refreshed when nothing else waits
       if (m >= notBefore[K_MAPPING]) return Work.MAPPING;
@@ -495,9 +513,7 @@ public final class PriceDataService {
     return held ? Work.WAIT : Work.IDLE;
   }
 
-  private boolean mappingStale(long now) {
-    return Math.floorDiv(now, MAPPING_EVERY_MS) > catalogDay;
-  }
+  private boolean mappingStale(long now) { return Math.floorDiv(now, MAPPING_EVERY_MS) > catalogDay; }
 
   /** The newest hour of the window not yet stored or answered (nextMissingFor), or null. Another client's file counts as stored. */
   Long nextMissingHour(long now) {
@@ -602,7 +618,7 @@ public final class PriceDataService {
   private void reviveSkipped() {
     if (skippedAt.isEmpty()) return;
     long t = mono.getAsLong();
-    for (java.util.Iterator<Map.Entry<Long, Long>> it = skippedAt.entrySet().iterator(); it.hasNext();) {
+    for (Iterator<Map.Entry<Long, Long>> it = skippedAt.entrySet().iterator(); it.hasNext();) {
       Map.Entry<Long, Long> e = it.next();
       if (t - e.getValue() < SKIP_RETRY_MS) continue;
       skipped.remove(e.getKey());
@@ -621,6 +637,129 @@ public final class PriceDataService {
       log.accept("EVI prices: hour " + ts + " failed " + n + " times (" + what + ": " + e.getMessage() + "); set aside, asked for again in 30 minutes");
     } else {
       log.accept("EVI prices: hour " + ts + " " + what + " (" + e.getMessage() + ")");
+    }
+  }
+
+  // ------------------------------------------------------------------- five-minute prices (the price graph only)
+
+  private volatile BooleanSupplier followFive = () -> false;
+  private final Set<Long> knownFive = new HashSet<>();
+  /** A period given up after {@value #HOUR_TRIES} failures -> when (monotonic); asked for again after {@link #SKIP_RETRY_MS}. */
+  private final Map<Long, Long> skippedFive = new HashMap<>();
+  private final Map<Long, Integer> fiveFailures = new HashMap<>();
+  private boolean fiveLoaded;
+  /** This kind's own back-off (monotonic clock) and its failures in a row: a failing /5m never slows the other kinds. */
+  private long fiveNotBefore = Long.MIN_VALUE;
+  private int fiveFailuresInRow;
+
+  /** Followed AND logged in: the only time a five-minute request is ever made. */
+  private boolean wantsFive() {
+    if (!loggedIn) return false;
+    try {
+      return followFive.getAsBoolean();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  /** The newest five-minute period that has closed and settled at {@code nowMs}: its start, in unix seconds. */
+  static long newestClosedFive(long nowMs) { return Math.floorDiv(Math.floorDiv(nowMs, 1000) - SETTLE_S, FIVE) * FIVE - FIVE; }
+
+  /** The newest period of the last 24 hours not yet stored or answered, or null. Another client's file counts as stored. */
+  Long nextMissingFive(long now) {
+    if (!fiveLoaded) loadFive(now);
+    if (!skippedFive.isEmpty()) {
+      long t = mono.getAsLong();
+      for (Iterator<Map.Entry<Long, Long>> it = skippedFive.entrySet().iterator(); it.hasNext();) {
+        Map.Entry<Long, Long> e = it.next();
+        if (t - e.getValue() < SKIP_RETRY_MS) continue;
+        fiveFailures.remove(e.getKey());
+        it.remove();
+      }
+    }
+    long newest = newestClosedFive(now);
+    long oldest = newest - (long) (FIVE_SLOTS - 1) * FIVE;
+    for (long ts = newest; ts >= oldest; ts -= FIVE) {
+      if (knownFive.contains(ts) || skippedFive.containsKey(ts)) continue;
+      if (fiveArchive.done(ts)) { // written by the other client meanwhile
+        knownFive.add(ts);
+        continue;
+      }
+      return ts;
+    }
+    return null;
+  }
+
+  /** What is on disk already, read once and only when the five-minute prices are first wanted. */
+  private void loadFive(long now) {
+    fiveLoaded = true;
+    try {
+      knownFive.addAll(fiveArchive.storedHours());
+      knownFive.addAll(fiveArchive.answeredEmpty());
+      pruneFive(now);
+    } catch (IOException e) {
+      log.accept("EVI prices: could not read the five-minute price folder: " + e.getMessage());
+    }
+  }
+
+  private void pruneFive(long now) throws IOException {
+    long oldestKept = newestClosedFive(now) - (long) (FIVE_SLOTS - 1) * FIVE;
+    fiveArchive.prune(oldestKept, now);
+    knownFive.removeIf(ts -> ts < oldestKept);
+    skippedFive.keySet().removeIf(ts -> ts < oldestKept);
+    fiveFailures.keySet().removeIf(ts -> ts < oldestKept);
+  }
+
+  /** After a five-minute request: the spacing every kind keeps, and this kind's own back-off (as {@link #requested}). */
+  private void requestedFive(boolean ok) {
+    long end = mono.getAsLong();
+    nextAllowedAt = end + settings.gapMs;
+    if (ok) {
+      fiveFailuresInRow = 0;
+      fiveNotBefore = Long.MIN_VALUE;
+    } else {
+      int n = ++fiveFailuresInRow;
+      long backoff = Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS << Math.min(20, n - 1));
+      fiveNotBefore = end + Math.max(settings.gapMs, backoff);
+    }
+  }
+
+  /** One five-minute period, stored as the Wiki names it; the asked-for period is remembered either way (as {@link #fetchHour}). */
+  private void fetchFive(Long ts, long now) {
+    if (ts == null) return;
+    HourBucket b;
+    try {
+      b = WikiJson.hour(wiki.fiveMinutes(ts));
+    } catch (IOException | RuntimeException e) {
+      fiveFailed(ts, "not fetched", e);
+      return;
+    }
+    try {
+      if (b != null && b.size() > 0 && b.ts > 0 && b.ts % FIVE == 0 && !knownFive.contains(b.ts)) {
+        fiveArchive.store(b);
+        knownFive.add(b.ts);
+      }
+      if (!knownFive.contains(ts)) {
+        fiveArchive.markEmpty(ts);
+        knownFive.add(ts);
+      }
+      if (ts >= newestClosedFive(now)) pruneFive(now); // a new newest period: the oldest one leaves the 24 hours
+    } catch (IOException | RuntimeException e) {
+      fiveFailed(ts, "could not be saved", e);
+      return;
+    }
+    requestedFive(true);
+    fiveFailures.remove(ts);
+  }
+
+  private void fiveFailed(long ts, String what, Exception e) {
+    requestedFive(false);
+    int n = fiveFailures.merge(ts, 1, Integer::sum);
+    if (n >= HOUR_TRIES) {
+      skippedFive.put(ts, mono.getAsLong());
+      log.accept("EVI prices: five-minute period " + ts + " failed " + n + " times (" + what + ": " + e.getMessage() + "); set aside, asked for again in 30 minutes");
+    } else {
+      log.accept("EVI prices: five-minute period " + ts + " " + what + " (" + e.getMessage() + ")");
     }
   }
 
@@ -660,9 +799,7 @@ public final class PriceDataService {
    * Wiki will not give cannot leave the layer "catching up" until that hour ages out of the window two weeks later.
    */
   /** An hour now known to be stored or answered: {@link #archiveRevision} moves when it is new. */
-  private void learned(long ts) {
-    if (known.add(ts)) archiveRevision++;
-  }
+  private void learned(long ts) { if (known.add(ts)) archiveRevision++; }
 
   private void publish(long now) {
     int window = settings.retentionHours + 1;
@@ -709,7 +846,7 @@ public final class PriceDataService {
         catalogDay = bestDay;
       }
     } catch (IOException | RuntimeException e) {
-      log.accept("EVI prices: the saved item list is damaged; fetching a new one");
+      log.accept(text("prices-the-saved"));
       best.deleteIfExists();
     }
   }

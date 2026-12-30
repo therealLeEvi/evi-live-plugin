@@ -1,29 +1,19 @@
 package com.evi.live.journal;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import static com.evi.live.Texts.text;
+import com.evi.live.journal.HistoryImport.*;
+import com.evi.live.journal.JournalRecord.*;
+import lombok.*;
+import com.google.gson.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
-import java.util.concurrent.Callable;
-import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.LongSupplier;
+import java.nio.file.StandardOpenOption;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+import java.util.stream.Stream;
 import net.runelite.client.util.Filepath;
 
 /**
@@ -76,113 +66,20 @@ public final class PluginJournal {
   static final String PREFERENCES_FILE = "preferences.json";
   /** A preferences file is a few hundred bytes; anything past this is not one. */
   static final long PREFERENCES_MAX_BYTES = 1024 * 1024;
-  public static final String IMPORT_FILE = "events.jsonl";
-  /** The former data folder's identity salt, copied beside the import file by the player (optional; see the class note). */
-  static final String SALT_FILE = "identity-salt.txt";
-  /** A salt is a 36-character UUID; anything past this is not one. */
-  static final long SALT_MAX_BYTES = 4096;
-  /** The log hint when no record matched and no salt file was given (the README names the old folder). */
-  static final String SALT_HINT = "copy " + SALT_FILE + " from the older EVI version's plugin-data folder";
-  /**
-   * The sidebar line (the maintainer's decision, 6 Oct 2026) shown ONLY while the import setting is on, the account
-   * has not been imported, and there is no import file. Plain and neutral: it says what is missing and where it
-   * goes, nothing more.
-   */
-  public static final String IMPORT_MISSING_NOTICE = "Import is on, but no file was found at " + PluginFolder.PATH + "/"
-    + IMPORT_DIR + "/" + IMPORT_FILE + ".";
   private static final int MAX_PENDING = 4096;
   /** How long a new journal's thread waits for its predecessor to finish its queue before going on anyway. */
   static final long HANDOVER_WAIT_MS = 30_000;
-  /** An import that failed on file I/O (a locked or blocked file) is retried at later packets, this many times a session. */
-  static final int IMPORT_TRIES = 3;
-  /**
-   * The largest import file read (it is read whole). The bridge refuses to append past 100 MB, so its
-   * journal is at most that plus one line; anything larger is not a bridge journal. Tests lower it.
-   */
-  static volatile long importMaxBytes = JournalFile.MAX_BYTES + 1024 * 1024;
-
-  /**
-   * What a look at the import file found. UNKNOWN: it could not be told -- isFile() said no, but the file system did not say
-   * the file is ABSENT either (an I/O error reading its attributes, such as a sharing violation while a virus scan holds it).
-   * Found 8 Oct 2026: isFile() (Files.isRegularFile, which answers false on ANY I/O error) twice read a 10 MB import file that
-   * was there as missing, and the sidebar said "no file was found". Only proven absence is "missing" now; UNKNOWN shows no line,
-   * logs nothing about a missing file, counts no import attempt, and is looked at again at the next packet.
-   */
-  enum ImportFileState { PRESENT, ABSENT, UNKNOWN }
-
-  /** The three looks {@link #importFileState} takes at a file. A seam: a test drives UNKNOWN with no real lock. */
-  interface FileLook {
-    boolean isFile();
-
-    /** Reads the file's attributes: throws NoSuchFileException when it is not there, another IOException when it cannot tell. */
-    void attributes() throws IOException;
-
-    boolean isDirectory();
-  }
-
-  /** PRESENT when it is a file; ABSENT only on proof (no such file, or a folder in its place); UNKNOWN otherwise. */
-  static ImportFileState importFileState(FileLook f) {
-    if (f.isFile()) return ImportFileState.PRESENT;
-    try {
-      f.attributes();
-    } catch (NoSuchFileException e) {
-      return ImportFileState.ABSENT;
-    } catch (IOException | RuntimeException e) {
-      return ImportFileState.UNKNOWN;
-    }
-    return f.isDirectory() ? ImportFileState.ABSENT : ImportFileState.UNKNOWN;
-  }
-
-  static FileLook look(Filepath f) {
-    return new FileLook() {
-      @Override
-      public boolean isFile() {
-        return f.isFile();
-      }
-
-      @Override
-      public void attributes() throws IOException {
-        f.getLastModifiedTime();
-      }
-
-      @Override
-      public boolean isDirectory() {
-        return f.isDirectory();
-      }
-    };
-  }
-
-  /** TEST SEAM: how the import file is looked at. Production: {@link #look}. */
-  volatile Function<Filepath, FileLook> importFileLook = PluginJournal::look;
 
   /** TEST SEAM: told the current thread's name at every file operation. Null in production. */
   static volatile Consumer<String> ioThreadSeam;
 
-  private final Filepath root;
-  private final Filepath dir;
+  private final Filepath root, dir;
   private final LongSupplier clock;
   private final Function<String, JsonElement> parser;
-  private final BooleanSupplier importEnabled;
   private final Consumer<String> log;
   private final ThreadPoolExecutor executor;
   private volatile Thread thread;
   private volatile boolean closed;
-  /**
-   * Whether the import also takes the bridge's item-level marks ("Yours, not stock") for every importing account: the built-in
-   * engine only (8 Oct 2026); off, the import is exactly what it was. Read when an import runs.
-   */
-  private volatile BooleanSupplier importItemMarks = () -> false;
-  /**
-   * Each account's character DISPLAY NAME, as the plugin learned it at login (any thread may tell it). The import takes the
-   * bridge's flip histories from another tracker -- kept by display name -- for the character of that name only.
-   */
-  private final Map<String, String> characterNames = new java.util.concurrent.ConcurrentHashMap<>();
-  /** Whether the plugin tells the character names (it does); an import that needs one then waits for it. */
-  private volatile boolean namesExpected;
-  /** Each account's RS profile and economy scope, as the plugin combined them with its salt (any thread may tell it). */
-  private final Map<String, String[]> identities = new java.util.concurrent.ConcurrentHashMap<>();
-  /** Told the import line to show (the text) or hide (null), on the journal thread, only when it changes. */
-  private volatile Consumer<String> importNotice;
   /** Told when a character's journal cannot take new trades, or soon will not (12 Nov 2026). See {@link #healthText}. */
   private volatile Consumer<String> healthNotice;
   private boolean healthSent;
@@ -213,23 +110,6 @@ public final class PluginJournal {
   private final Set<String> brokenImports = new TreeSet<>();
   /** Accounts this process has started writing (an interrupted tail is recovered first). */
   private final Set<String> claimed = new TreeSet<>();
-  /** Accounts known to be imported already (their imported file or marker exists). */
-  private final Set<String> importDone = new TreeSet<>();
-  /** Import attempts this session per account; at {@link #IMPORT_TRIES} the account is not tried again. */
-  private final Map<String, Integer> importTries = new TreeMap<>();
-  /** Accounts already told there is no import file, so the log line is not repeated at every packet. */
-  private final Set<String> importMissingLogged = new TreeSet<>();
-  /** Accounts whose import file could not be checked (UNKNOWN), logged once a session. */
-  private final Set<String> importUnknownLogged = new TreeSet<>();
-  /** Accounts whose import waits for the character's name (the import file holds flips kept by name). */
-  private final Set<String> waitingForName = new TreeSet<>();
-  /** Accounts whose import waits for the account's identity (an import/identity-salt.txt is present), logged once. */
-  private final Set<String> waitingForIdentity = new TreeSet<>();
-  /** The account of the last packet: the one the import line speaks about between packets. */
-  private String lastAccount;
-  /** What the import line was last told, and whether it has been told anything yet. */
-  private String noticeShown;
-  private boolean noticeSent;
   private boolean rebuildNeeded = true;
   private String failure;
   /** The account that pressed a sidebar mark being written right now (journal thread only), or null between marks. */
@@ -242,13 +122,11 @@ public final class PluginJournal {
    * @param importEnabled  the opt-in import setting, read each time it could apply
    * @param log            one line of local diagnostics (the client log)
    */
-  public PluginJournal(Filepath root, LongSupplier clock, Function<String, JsonElement> parser, BooleanSupplier importEnabled,
-                       Consumer<String> log) {
+  public PluginJournal(Filepath root, LongSupplier clock, Function<String, JsonElement> parser, Consumer<String> log) {
     this.root = root;
     this.dir = root.joinSegment(JOURNAL_DIR);
     this.clock = clock;
     this.parser = parser;
-    this.importEnabled = importEnabled;
     this.log = log;
     this.executor = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(MAX_PENDING), r -> {
       Thread t = new Thread(r, THREAD_NAME);
@@ -261,9 +139,7 @@ public final class PluginJournal {
   // ------------------------------------------------------------------------------------- any thread
 
   /** Loads every account's journal, on the journal thread. */
-  public void start() {
-    start(null);
-  }
+  public void start() { start(null); }
 
   /**
    * Loads every account's journal, on the journal thread, after {@code predecessor} -- the journal this one
@@ -297,82 +173,20 @@ public final class PluginJournal {
   }
 
   /**
-   * Where the import line goes: {@code listener} is told {@link #IMPORT_MISSING_NOTICE} to show it and null to
-   * hide it, on the journal thread, and only when that changes. Set it before {@link #start}.
-   */
-  public void importItemMarks(BooleanSupplier enabled) {
-    importItemMarks = enabled == null ? () -> false : enabled;
-  }
-
-  /**
-   * The character's display name for {@code account} (the plugin tells it at login, before that account's first packet). The
-   * one-time import takes the bridge's flip histories from another tracker made under this name only (see BridgeImport). Any
-   * thread; a null or blank name is ignored.
-   */
-  public void characterName(String account, String name) {
-    if (account == null || CharacterNames.key(name) == null) return;
-    characterNames.put(account, name);
-  }
-
-  /**
-   * What {@code account}'s id was made from besides the salt ({@link AccountIds#of}): its RS profile and economy scope. The import
-   * needs it only when the player placed a former folder's {@code import/identity-salt.txt}, to name this account's bridge records
-   * by the id that salt gives. Any thread; only stored. A null account or empty profile is ignored.
-   */
-  public void accountIdentity(String account, String profile, String economy) {
-    if (account == null || profile == null || profile.isEmpty()) return;
-    identities.put(account, new String[]{profile, economy == null ? "" : economy});
-  }
-
-  /**
-   * Whether names will be told ({@link #characterName}). The plugin says yes: an import whose file holds flips kept by name then
-   * WAITS for the character's name rather than run without it -- the import happens once per account, so running without the
-   * name would lose that history for good. Off (the default, and every caller that never names a character): the import runs at
-   * once and takes no such flip.
-   */
-  public void expectCharacterNames(boolean expected) {
-    namesExpected = expected;
-  }
-
-  public void onImportNotice(Consumer<String> listener) {
-    importNotice = listener;
-  }
-
-  /**
-   * The import setting changed. Switched on (again), accounts not yet imported are tried at their next packet.
-   * Either way the import line is brought up to date at once for the last account seen, not left until a packet.
-   */
-  public void importRequested() {
-    submit(() -> {
-      importDone.clear();
-      importTries.clear();
-      importMissingLogged.clear();
-      importUnknownLogged.clear();
-      waitingForName.clear();
-      waitingForIdentity.clear();
-      String a = lastAccount;
-      ImportFileState w = a == null ? null : waitingForImportFile(a);
-      if (w != ImportFileState.UNKNOWN) notice(w == ImportFileState.ABSENT ? IMPORT_MISSING_NOTICE : null);
-    });
-  }
-
-  /**
    * The sidebar's "Personal use" on a held buy (store.mjs markPersonalUse with personal:true). Returns at once; the future
    * completes, on the journal thread, with null when the mark is in the journal (or already was), or with the refusal the
    * bridge would have answered 400 with (an unknown buy, an invalid account...). Never throws to the caller.
    */
-  public java.util.concurrent.CompletableFuture<String> markPersonalUse(String account, String buyId) {
-    return mark(account, s -> s.markPersonalUse(buyId, true));
-  }
+  public CompletableFuture<String> markPersonalUse(String account, String buyId) { return mark(account, s -> s.markPersonalUse(buyId, true)); }
 
   /**
    * "Yours, not stock" on idle stock (store.mjs markPersonalUseItem with personal:true): {@code kept} is the count the bridge's
    * route reads from the last bag (null: none, which is the blanket mark the plugin's own request has always made). See
    * {@link #markPersonalUse} for the future.
    */
-  public java.util.concurrent.CompletableFuture<String> markPersonalUseItem(String account, int itemId, Double kept) {
+  public CompletableFuture<String> markPersonalUseItem(String account, int itemId, Double kept) {
     return mark(account, s -> {
-      JsonObject a = new JsonObject();
+      var a = new JsonObject();
       a.addProperty("itemId", itemId);
       a.addProperty("personal", true);
       if (kept != null) a.addProperty("kept", kept);
@@ -381,7 +195,7 @@ public final class PluginJournal {
   }
 
   /** "I don't have this anymore" (store.mjs closePosition, reason "sold-untracked" as the plugin sends it). See {@link #markPersonalUse}. */
-  public java.util.concurrent.CompletableFuture<String> closePosition(String account, String buyId) {
+  public CompletableFuture<String> closePosition(String account, String buyId) {
     final long now = clock.getAsLong();
     return mark(account, s -> s.closePosition(buyId, "sold-untracked", now));
   }
@@ -390,8 +204,8 @@ public final class PluginJournal {
     void apply(Store s);
   }
 
-  private java.util.concurrent.CompletableFuture<String> mark(String account, Mark m) {
-    java.util.concurrent.CompletableFuture<String> f = new java.util.concurrent.CompletableFuture<>();
+  private CompletableFuture<String> mark(String account, Mark m) {
+    CompletableFuture<String> f = new CompletableFuture<>();
     if (closed) {
       f.complete("the journal is shut down");
       return f;
@@ -447,11 +261,11 @@ public final class PluginJournal {
     /** Every account's offers, in the store's order ({@code store.offers()}). */
     public final List<Offer> offers;
     /** How many accounts the store was built from. */
-    public final int accounts;
+    final int accounts;
 
     EngineView(StoreState state, List<Offer> offers, int accounts) {
       this.state = state;
-      this.offers = java.util.Collections.unmodifiableList(offers);
+      this.offers = Collections.unmodifiableList(offers);
       this.accounts = accounts;
     }
   }
@@ -461,8 +275,8 @@ public final class PluginJournal {
    * up with every file (as a packet would). Returns at once. The future completes with null when the journal has stopped (it
    * did not replay), and exceptionally when it is shut down or its queue is full. Reads; never writes.
    */
-  public java.util.concurrent.CompletableFuture<EngineView> engineView(long now) {
-    java.util.concurrent.CompletableFuture<EngineView> f = new java.util.concurrent.CompletableFuture<>();
+  public CompletableFuture<EngineView> engineView(long now) {
+    CompletableFuture<EngineView> f = new CompletableFuture<>();
     if (closed) {
       f.completeExceptionally(new IllegalStateException("the journal is shut down"));
       return f;
@@ -483,17 +297,228 @@ public final class PluginJournal {
     return f;
   }
 
+  /**
+   * Reads the record for a DISPLAY (the item view's Ledger): {@code reader} gets one {@code store.state(now)} and a copy of the
+   * list of every offer, on the journal thread, after catching up with every file (as a packet would), and its answer completes
+   * the future. Returns at once. The future completes with null when the journal has stopped or never replayed, and
+   * exceptionally when it is shut down, its queue is full, or the reader throws. Reads; never writes.
+   */
+  public <T> CompletableFuture<T> read(long now,
+      BiFunction<StoreState, Collection<Offer>, T> reader) {
+    CompletableFuture<T> f = new CompletableFuture<>();
+    if (closed) {
+      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
+      return f;
+    }
+    try {
+      executor.execute(() -> {
+        try {
+          ioCheck();
+          sync();
+          f.complete(store == null || failure != null ? null
+            : reader.apply(store.state(now), Collections.unmodifiableList(new ArrayList<>(store.offers()))));
+        } catch (Throwable t) { // reaches the caller's future, never the game
+          f.completeExceptionally(t);
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      f.completeExceptionally(e);
+    }
+    return f;
+  }
+
+  // ------------------------------------------------------------------------------ the history import (2 Dec 2026)
+  //
+  // A CSV the player placed in import/ (the opt-in "Import trade history from a file"). Everything here runs on the journal
+  // thread: the folder is listed, a file is read, and the flips are written to the importing character's own events file.
+  // Nothing is read unless the plugin asks (it asks only while the setting is on), and nothing leaves the machine.
+
+  /** The last review of each file with what it was made from ({key, review}): re-read only when that changes. Journal thread. */
+  private final Map<String, Object[]> historyReviews = new HashMap<>();
+
+  private interface HistoryJob<T> {
+    T run() throws Exception;
+  }
+
+  /** The names of the files directly in the import folder. */
+  private List<String> importFolderNames() throws IOException {
+    List<String> out = new ArrayList<>();
+    Filepath d = root.joinSegment(IMPORT_DIR);
+    if (!d.isDirectory()) return out;
+    try (Stream<Filepath> s = d.walk(1)) {
+      s.forEach(f -> {
+        if (f.isFile()) out.add(f.getFileName());
+      });
+    }
+    return out;
+  }
+
+  /** The player's stated former names; none when the preferences file is absent or unreadable (this import can be run again). */
+  private OldNames historyOldNames() {
+    try {
+      Filepath prefs = root.joinSegment(IMPORT_DIR).joinSegment(PREFERENCES_FILE);
+      if (!prefs.exists() || JournalFile.size(prefs) > PREFERENCES_MAX_BYTES) return OldNames.NONE;
+      return OldNames.parse(new String(JournalFile.readAll(prefs), StandardCharsets.UTF_8));
+    } catch (IOException | RuntimeException e) {
+      return OldNames.NONE;
+    }
+  }
+
+  /** The former-names file as it stands (size and time), so a review is made again when the player edits it. */
+  private String historyPrefsKey() {
+    try {
+      Filepath prefs = root.joinSegment(IMPORT_DIR).joinSegment(PREFERENCES_FILE);
+      return prefs.exists() ? prefs.size() + ":" + prefs.getLastModifiedTime().toMillis() : "-";
+    } catch (IOException | RuntimeException e) {
+      return "?";
+    }
+  }
+
+  private Review historyReview(String fileName, String account, String name, List<CsvImport.Named> items, long now,
+                                             boolean fresh) throws IOException {
+    Filepath f = root.joinSegment(IMPORT_DIR).joinSegment(fileName);
+    long size = f.size();
+    String token = fileName + "|" + size + "|" + f.getLastModifiedTime().toMillis();
+    List<ImportedFlip> heldFlips = store.importedFlipsNow();
+    List<ManualFlip> reviewed = store.reviewedFlipsNow(account);
+    String key = token + "|" + account + "|" + CharacterNames.key(name) + "|" + heldFlips.size() + "|" + reviewed.size() + "|" + items.size() + "|" + historyPrefsKey();
+    Object[] cached = historyReviews.get(fileName);
+    if (!fresh && cached != null && key.equals(cached[0])) return (Review) cached[1];
+    Review r;
+    if (size > HistoryImport.MAX_FILE_BYTES) {
+      r = HistoryImport.unread(fileName, token, name, HistoryImport.TOO_LARGE + HistoryImport.NOTHING_IMPORTED);
+    } else {
+      Set<String> fps = new HashSet<>(), content = new HashSet<>();
+      for (ImportedFlip x : heldFlips) {
+        fps.add(x.fp);
+        content.add(x.contentKey());
+      }
+      String text = new String(JournalFile.readAll(f), StandardCharsets.UTF_8);
+      r = HistoryImport.review(fileName, token, text, account, name, historyOldNames(), items, fps, content, reviewed, now);
+    }
+    historyReviews.put(fileName, new Object[]{key, r});
+    return r;
+  }
+
+  private int importedFrom(String source) {
+    int n = 0;
+    for (ImportedFlip f : store.importedFlipsNow()) if (source.equals(f.source)) n++;
+    return n;
+  }
+
+  /** Runs {@code job} on the journal thread on the current store; a write inside it goes to {@code account}'s file. */
+  private <T> CompletableFuture<T> historyTask(String account, HistoryJob<T> job) {
+    CompletableFuture<T> f = new CompletableFuture<>();
+    if (closed) {
+      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
+      return f;
+    }
+    try {
+      executor.execute(() -> {
+        try {
+          ioCheck();
+          if (failure != null) throw new IllegalStateException("the journal stopped: " + failure);
+          sync();
+          if (store == null) throw new IllegalStateException("the journal is not loaded");
+          markAccount = account;
+          try {
+            for (int attempt = 0; ; attempt++) {
+              try {
+                f.complete(job.run());
+                break;
+              } catch (JournalFile.ConcurrentWrite e) {
+                if (attempt >= 2) throw e;
+                sync(); // another client wrote: re-read, then try again on the current state
+              }
+            }
+          } finally {
+            markAccount = null;
+          }
+        } catch (Throwable t) { // reaches the caller's future, never the game
+          f.completeExceptionally(t);
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      f.completeExceptionally(e);
+    }
+    return f;
+  }
+
+  /** Where the import folder is, as text the player can paste into a file window. Touches no file. */
+  public String importFolderLocation() { return root.joinSegment(IMPORT_DIR).toString(); }
+
+  /**
+   * What the import folder holds for {@code account}'s character {@code name}: each CSV as reviewed, the spreadsheets EVI does
+   * not read, and the file imports this character already holds. {@code items} is the item catalogue; null or empty (not
+   * loaded yet) reviews nothing. Reads only, except that a missing import folder is made (empty), so the place the
+   * instructions name exists as soon as the setting is on; a file in use by another program is left for the next scan.
+   */
+  public CompletableFuture<Scan> historyScan(String account, String name, List<CsvImport.Named> items,
+                                                                              long now) {
+    return historyTask(null, () -> {
+      try {
+        Filepath folder = root.joinSegment(IMPORT_DIR);
+        if (!folder.isDirectory()) folder.createDirectories();
+      } catch (IOException | RuntimeException e) {
+        // not possible right now: the scan still answers, and the next one tries again
+      }
+      List<List<String>> names = HistoryImport.sort(importFolderNames());
+      historyReviews.keySet().retainAll(names.get(0));
+      boolean loaded = items != null && !items.isEmpty();
+      List<Review> files = new ArrayList<>();
+      if (loaded) for (String n : names.get(0)) {
+        try {
+          files.add(historyReview(n, account, name, items, now, false));
+        } catch (IOException | RuntimeException e) {
+          // in use by another program, or gone since the listing: looked at again at the next scan
+        }
+      }
+      return new Scan(files, names.get(1), HistoryImport.held(account, store.importedFlipsNow()), loaded);
+    });
+  }
+
+  /**
+   * Imports {@code fileName} for {@code account}'s character {@code name}, as the player reviewed it ({@code token}: a file
+   * that changed since is refused, to be reviewed again). The rows naming no character are taken only with {@code unnamedToo}.
+   * The flips go to this account's own events file; they feed ranking and never the profit line. The future completes with
+   * what was taken, or with a {@link HistoryImport.Result#error} sentence.
+   */
+  public CompletableFuture<Result> historyImport(String account, String name, String fileName,
+      String token, boolean unnamedToo, List<CsvImport.Named> items, long now) {
+    final int[] before = {-1};
+    return historyTask(account, () -> {
+      if (!Packet.id(account)) throw new JournalException("Invalid account");
+      if (items == null || items.isEmpty() || !HistoryImport.isCsv(fileName) || !importFolderNames().contains(fileName))
+        return new Result(fileName, null, 0, 0, null, HistoryImport.CHANGED);
+      Review r = historyReview(fileName, account, name, items, now, true);
+      if (!r.readable()) return new Result(fileName, null, 0, 0, null, r.unreadable);
+      if (!r.token.equals(token)) return new Result(fileName, null, 0, 0, null, HistoryImport.CHANGED);
+      String source = HistoryImport.source(account, fileName);
+      if (before[0] < 0) before[0] = importedFrom(source);
+      for (JsonObject req : HistoryImport.requests(source, account, r.take(unnamedToo))) store.importFlips(req);
+      int accepted = importedFrom(source) - before[0];
+      log.accept("EVI journal: imported " + accepted + " trades from " + IMPORT_DIR + "/" + fileName);
+      return new Result(fileName, source, accepted, 0, r.leftOut(unnamedToo), null);
+    });
+  }
+
+  /** Takes one file import of {@code account} back out, whole ({@code source} as {@link HistoryImport.Held} names it). */
+  public CompletableFuture<Result> historyRemove(String account, String source) {
+    return historyTask(account, () -> {
+      if (!Packet.id(account) || source == null || !source.startsWith(HistoryImport.accountPrefix(account)))
+        throw new JournalException("That import belongs to another character");
+      var res = store.importFlips(HistoryImport.removal(source));
+      int removed = res.removed == null ? 0 : res.removed;
+      log.accept("EVI journal: took " + removed + " imported trades back out (" + HistoryImport.label(source) + ")");
+      return new Result(HistoryImport.label(source), source, 0, removed, null, null);
+    });
+  }
+
   /** What {@link #exportTradeLog} saved: the file and how many offers and flips it holds. */
+  @RequiredArgsConstructor
   public static final class SavedLog {
     public final Filepath file;
-    public final int offers;
-    public final int flips;
-
-    SavedLog(Filepath file, int offers, int flips) {
-      this.file = file;
-      this.offers = offers;
-      this.flips = flips;
-    }
+    public final int offers, flips;
   }
 
   /**
@@ -508,9 +533,9 @@ public final class PluginJournal {
    * which the caller owns); it runs here, on the journal thread, with the same state and offers the file is built from. A linker
    * that throws is logged and the file is saved without links, never with a guessed one.
    */
-  public java.util.concurrent.CompletableFuture<SavedLog> exportTradeLog(String fileName, long now,
-      java.util.function.BiFunction<StoreState, java.util.Collection<Offer>, Map<String, TradeLogExport.Link>> linker) {
-    java.util.concurrent.CompletableFuture<SavedLog> f = new java.util.concurrent.CompletableFuture<>();
+  public CompletableFuture<SavedLog> exportTradeLog(String fileName, long now,
+      BiFunction<StoreState, Collection<Offer>, Map<String, TradeLogExport.Link>> linker) {
+    CompletableFuture<SavedLog> f = new CompletableFuture<>();
     if (closed) {
       f.completeExceptionally(new IllegalStateException("the journal is shut down"));
       return f;
@@ -526,19 +551,19 @@ public final class PluginJournal {
           Map<String, TradeLogExport.Link> links = null;
           if (linker != null) {
             try {
-              links = linker.apply(state, java.util.Collections.unmodifiableList(offers));
+              links = linker.apply(state, Collections.unmodifiableList(offers));
             } catch (RuntimeException e) {
               log.accept("EVI trade log: saved without EVI's suggested prices, which could not be read: " + e);
             }
           }
-          TradeLogExport.Csv csv = TradeLogExport.of(state, offers, links);
+          var csv = TradeLogExport.of(state, offers, links);
           Filepath folder = root.joinSegment(TradeLogExport.SHARE_DIR);
           folder.createDirectories();
           Filepath target = folder.joinSegment(fileName);
           Filepath tmp = folder.joinSegment(fileName + ".tmp");
           tmp.deleteIfExists();
           try {
-            tmp.write(csv.bytes, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE);
+            tmp.write(csv.bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             tmp.moveTo(target, StandardCopyOption.REPLACE_EXISTING);
           } finally {
             tmp.deleteIfExists();
@@ -560,9 +585,7 @@ public final class PluginJournal {
     executor.shutdown();
   }
 
-  public boolean isShutdown() {
-    return executor.isShutdown();
-  }
+  public boolean isShutdown() { return executor.isShutdown(); }
 
   /** Tests and diagnostics only (it blocks): waits for every task queued so far. Never call on the client thread. */
   public boolean awaitIdle(long timeoutMs) throws Exception {
@@ -584,9 +607,7 @@ public final class PluginJournal {
   }
 
   /** Tests only: why journalling stopped, or null. */
-  String failure() throws Exception {
-    return executor.submit(() -> failure).get(30, TimeUnit.SECONDS);
-  }
+  String failure() throws Exception { return executor.submit(() -> failure).get(30, TimeUnit.SECONDS); }
 
   /** A unit of journal-thread work; may throw, and whatever it throws is logged, never propagated. */
   private interface Task {
@@ -617,9 +638,7 @@ public final class PluginJournal {
     if (t != thread) throw new IllegalStateException("EVI journal file work attempted on " + t.getName() + ", not " + THREAD_NAME);
   }
 
-  private Filepath file(String account) {
-    return dir.joinSegment(JournalFile.fileName(account));
-  }
+  private Filepath file(String account) { return dir.joinSegment(JournalFile.fileName(account)); }
 
   private List<JournalRecord> decode(byte[] bytes) {
     List<JournalRecord> out = new ArrayList<>();
@@ -627,15 +646,7 @@ public final class PluginJournal {
     return out;
   }
 
-  private static byte[] encode(List<JournalRecord> records) {
-    StringBuilder sb = new StringBuilder();
-    for (JournalRecord r : records) sb.append(JournalCodec.encodeLine(r)).append('\n');
-    return sb.toString().getBytes(StandardCharsets.UTF_8);
-  }
-
-  private Filepath importedFile(String account) {
-    return dir.joinSegment(JournalFile.importedFileName(account));
-  }
+  private Filepath importedFile(String account) { return dir.joinSegment(JournalFile.importedFileName(account)); }
 
   /** Every account the store was built from: an events file, an imported file, or both. */
   private int knownAccounts() {
@@ -644,55 +655,85 @@ public final class PluginJournal {
     return all.size();
   }
 
+  /** A line that does not decode, told apart from a record the store itself cannot apply. */
+  private static final class Unreadable extends RuntimeException {
+    Unreadable(RuntimeException cause) { super(cause.getMessage(), cause); }
+  }
+
+  /** Applies one file to {@code into} line by line, so the journal is never held decoded as a whole. */
+  private JournalFile.Lines replayFile(Filepath f, Store into, Consumer<JournalRecord> each, Predicate<JournalRecord> skip) throws IOException {
+    return JournalFile.eachLine(f, line -> {
+      JournalRecord r;
+      try {
+        r = JournalCodec.decode(parser.apply(line));
+      } catch (RuntimeException e) {
+        throw new Unreadable(e);
+      }
+      if (skip.test(r)) return;
+      each.accept(r);
+      into.apply(r);
+    });
+  }
+
   /**
    * Replays every account into a fresh store: its imported file first, then its events file minus what the
    * import already holds. An events file with an unreadable line is left out (with its imported file) and
-   * never written; an imported file with an unreadable line is left out on its own.
+   * never written; an imported file with an unreadable line is left out on its own. Each line is applied as it is
+   * read, so a file found unreadable part way has already changed the store: that store is thrown away and the
+   * replay starts again without the file (at most once per file).
    */
   void rebuild() throws IOException { // package-private only so a test can call it off the journal thread and see it refused
     ioCheck();
+    Set<String> bad = new TreeSet<>();
+    Set<String> badImports = new TreeSet<>();
+    while (!replayAll(bad, badImports)) {
+      // replayAll named one more file to leave out
+    }
+  }
+
+  /** One replay of every file but those left out; false when it met another one to leave out (added to its set). */
+  private boolean replayAll(Set<String> bad, Set<String> badImports) throws IOException {
     List<String> eventAccounts = JournalFile.accounts(dir);
     List<String> importedAccounts = JournalFile.importedAccounts(dir);
     Set<String> accounts = new TreeSet<>(eventAccounts);
     accounts.addAll(importedAccounts);
-    List<JournalRecord> all = new ArrayList<>();
+    Store fresh = new Store(this::write);
     Map<String, Long> sizes = new TreeMap<>();
     Map<String, byte[]> lastLines = new TreeMap<>();
     Map<String, JournalFile.Fingerprint> impPrints = new TreeMap<>();
     Map<String, BridgeImport.Dedup> dedups = new TreeMap<>();
-    Set<String> bad = new TreeSet<>();
-    Set<String> badImports = new TreeSet<>();
-    for (String a : accounts) {
-      List<JournalRecord> imp = new ArrayList<>();
-      if (importedAccounts.contains(a)) {
-        Filepath g = importedFile(a);
-        impPrints.put(a, JournalFile.fingerprint(g)); // taken BEFORE the read: a change during it shows at the next sync
-        try {
-          imp = decode(JournalFile.readComplete(g, 0));
-        } catch (RuntimeException e) {
-          imp = new ArrayList<>();
-          badImports.add(a);
-          if (!brokenImports.contains(a)) log.accept("EVI journal: " + JournalFile.importedFileName(a) + " has an unreadable line and is left out: " + e.getMessage());
-        }
-      }
-      List<JournalRecord> ev = new ArrayList<>();
-      if (eventAccounts.contains(a)) {
-        byte[] b = JournalFile.readComplete(file(a), 0);
-        try {
-          ev = decode(b);
-        } catch (RuntimeException e) {
-          bad.add(a);
-          if (!broken.contains(a)) log.accept("EVI journal: " + JournalFile.fileName(a) + " has an unreadable line and is left untouched: " + e.getMessage());
-          continue;
-        }
-        sizes.put(a, (long) b.length);
-        lastLines.put(a, JournalFile.lastLine(b, b.length));
-      }
-      dedups.put(a, BridgeImport.Dedup.of(imp));
-      all.addAll(BridgeImport.merge(imp, ev));
-    }
     try {
-      store = Store.replay(all, this::write);
+      for (String a : accounts) {
+        var held = BridgeImport.Dedup.empty();
+        if (importedAccounts.contains(a)) {
+          Filepath g = importedFile(a);
+          impPrints.put(a, JournalFile.fingerprint(g)); // taken BEFORE the read: a change during it shows at the next sync
+          if (!bad.contains(a) && !badImports.contains(a)) {
+            try {
+              replayFile(g, fresh, held::add, r -> false);
+            } catch (Unreadable e) {
+              badImports.add(a);
+              if (!brokenImports.contains(a)) log.accept("EVI journal: " + JournalFile.importedFileName(a) + " has an unreadable line and is left out: " + e.getMessage());
+              return false;
+            }
+          }
+        }
+        if (bad.contains(a)) continue;
+        if (eventAccounts.contains(a)) {
+          try {
+            JournalFile.Lines read = replayFile(file(a), fresh, r -> { }, held::contains);
+            sizes.put(a, read.bytes);
+            lastLines.put(a, read.lastLine);
+          } catch (Unreadable e) {
+            bad.add(a);
+            if (!broken.contains(a)) log.accept("EVI journal: " + JournalFile.fileName(a) + " has an unreadable line and is left untouched: " + e.getMessage());
+            return false;
+          }
+        }
+        dedups.put(a, held);
+      }
+      fresh.endReplay();
+      store = fresh;
     } catch (RuntimeException e) {
       store = null;
       failure = "the journal does not replay: " + e;
@@ -713,6 +754,7 @@ public final class PluginJournal {
     brokenImports.addAll(badImports);
     claimed.clear();
     rebuildNeeded = false;
+    return true;
   }
 
   /**
@@ -764,7 +806,7 @@ public final class PluginJournal {
       if (b.length == tail.length) continue; // only part of a line so far
       byte[] fresh = Arrays.copyOfRange(b, tail.length, b.length);
       try {
-        BridgeImport.Dedup d = imported.get(a);
+        var d = imported.get(a);
         for (JournalRecord r : decode(fresh)) if (d == null || !d.contains(r)) store.apply(r);
       } catch (RuntimeException e) {
         rebuild(); // re-read everything (an unreadable line marks only its own file) rather than drop the work in hand
@@ -779,14 +821,16 @@ public final class PluginJournal {
   private void write(JournalRecord r) {
     ioCheck();
     String account;
-    if (r instanceof JournalRecord.PacketRecord) account = ((JournalRecord.PacketRecord) r).packet.account;
-    else if (r instanceof JournalRecord.PurchaseRecorded) account = ((JournalRecord.PurchaseRecorded) r).account;
-    else if (markAccount != null && (r instanceof JournalRecord.PersonalUse || r instanceof JournalRecord.PositionClosed))
-      account = ownerOr(r instanceof JournalRecord.PersonalUse ? ((JournalRecord.PersonalUse) r).buyId : ((JournalRecord.PositionClosed) r).buyId, markAccount);
-    else if (markAccount != null && r instanceof JournalRecord.PersonalUseItem) account = markAccount;
+    if (r instanceof PacketRecord) account = ((PacketRecord) r).packet.account;
+    else if (r instanceof PurchaseRecorded) account = ((PurchaseRecorded) r).account;
+    else if (markAccount != null && (r instanceof PersonalUse || r instanceof PositionClosed))
+      account = ownerOr(r instanceof PersonalUse ? ((PersonalUse) r).buyId : ((PositionClosed) r).buyId, markAccount);
+    else if (markAccount != null && r instanceof PersonalUseItem) account = markAccount;
+    // A history file the player imported, or took back out (2 Dec 2026): kept in the file of the character that did it.
+    else if (markAccount != null && (r instanceof FlipsImported || r instanceof FlipsImportRemoved)) account = markAccount;
     else throw new JournalException("A " + r.type() + " record names no account; the plugin journal does not write it yet");
     if (!Packet.id(account)) throw new JournalException("Invalid account");
-    if (broken.contains(account)) throw new JournalException("This account's journal file has an unreadable line, so EVI will not write to it");
+    if (broken.contains(account)) throw new JournalException(text("this-account-s"));
     Filepath f = file(account);
     try {
       if (claimed.add(account)) {
@@ -830,7 +874,6 @@ public final class PluginJournal {
     // The import never costs the packet that triggered it: whatever it throws -- an I/O failure, a bug, or
     // an Error such as OutOfMemoryError on a huge file -- the packet is journalled next. An Error is not
     // retried this session (the same file would most likely do it again); switching the setting on resets it.
-    lastAccount = p.account;
     try {
       journalPacket(p, el, now);
     } finally {
@@ -845,10 +888,9 @@ public final class PluginJournal {
    */
   static String healthText(boolean unreadable, long sizeBytes) {
     if (unreadable)
-      return "EVI cannot read part of this character's trade record, so new trades are not being recorded. The file is left"
-        + " untouched in EVI's data folder; details are in the client log.";
+      return text("cannot-read-part");
     if (sizeBytes > JournalFile.MAX_BYTES)
-      return "This character's trade record is full (100 MB), so new trades are not being recorded. Please check for an EVI update.";
+      return text("this-character-s");
     if (sizeBytes >= (long) (JournalFile.MAX_BYTES * NEARLY_FULL))
       return "This character's trade record is " + Math.min(99, sizeBytes * 100 / JournalFile.MAX_BYTES)
         + "% full. Nothing is lost yet; please check for an EVI update before it fills.";
@@ -856,14 +898,12 @@ public final class PluginJournal {
   }
 
   /** Sets the listener for {@link #healthText}; told once per change, from the journal thread. */
-  public void onHealthNotice(Consumer<String> listener) {
-    healthNotice = listener;
-  }
+  public void onHealthNotice(Consumer<String> listener) { healthNotice = listener; }
 
   private void tellHealth(String account) {
     try {
       String text = healthText(broken.contains(account), consumed.getOrDefault(account, 0L));
-      if (healthSent && java.util.Objects.equals(text, healthShown)) return;
+      if (healthSent && Objects.equals(text, healthShown)) return;
       healthSent = true;
       healthShown = text;
       Consumer<String> l = healthNotice;
@@ -874,15 +914,6 @@ public final class PluginJournal {
   }
 
   private void journalPacket(Packet p, JsonElement el, long now) {
-    try {
-      maybeImport(p.account);
-    } catch (Throwable e) {
-      boolean retry = !(e instanceof Error);
-      int attempt = importTries.getOrDefault(p.account, 0);
-      if (!retry) importTries.put(p.account, IMPORT_TRIES);
-      log.accept("EVI journal: the import did not complete (attempt " + attempt + " of " + IMPORT_TRIES
-        + " this session; " + (retry ? "tried again at a later packet" : "not tried again this session") + "); this packet is journalled anyway: " + e);
-    }
     try {
       sync();
       if (store == null) return;
@@ -902,271 +933,4 @@ public final class PluginJournal {
     }
   }
 
-  static String markerName(String account) {
-    return "import-done-" + account + ".json";
-  }
-
-  /**
-   * The one-time, opt-in import for one account. Never runs while the setting is off. Writes ONLY a new
-   * {@code imported-<account>.jsonl} (and the counts marker): the account's events file is not touched, so
-   * a client following it is never disturbed. A missing import file is looked for again at every packet
-   * (copying it in is enough); a file that cannot be used is not retried this session; a failed WRITE is
-   * retried at later packets, {@value #IMPORT_TRIES} attempts a session. Switching the setting on again
-   * resets all of that.
-   */
-  private void maybeImport(String account) throws IOException {
-    ioCheck();
-    ImportFileState file = waitingForImportFile(account);
-    // UNKNOWN leaves the line as it is: no false "no file was found", and no line hidden on a guess either.
-    if (file != ImportFileState.UNKNOWN) notice(file == ImportFileState.ABSENT ? IMPORT_MISSING_NOTICE : null);
-    if (!importEnabled.getAsBoolean() || importDone.contains(account)) return;
-    if (file == ImportFileState.UNKNOWN) {
-      if (importUnknownLogged.add(account))
-        log.accept("EVI journal: the import file could not be checked just now (it may be in use by another program); it is looked"
-          + " at again at the next packet");
-      return; // not an attempt: nothing was read
-    }
-    if (file == ImportFileState.ABSENT) {
-      if (importMissingLogged.add(account)) {
-        log.accept("EVI journal: import is on, but there is no " + IMPORT_DIR + "/" + IMPORT_FILE + " in the plugin's data folder"
-          + " (" + PluginFolder.PATH + "/); nothing imported yet, and it is looked for again at every packet");
-      }
-      return;
-    }
-    int tries = importTries.getOrDefault(account, 0);
-    if (tries >= IMPORT_TRIES) return;
-    String name = characterNames.get(account);
-    if (name == null && namesExpected && waitingForName.contains(account)) return; // still no name: nothing read again
-    Filepath marker = dir.joinSegment(markerName(account));
-    Filepath target = importedFile(account);
-    Filepath src = root.joinSegment(IMPORT_DIR).joinSegment(IMPORT_FILE);
-    importTries.put(account, tries + 1);
-    long srcSize = JournalFile.size(src);
-    if (srcSize > importMaxBytes) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: " + IMPORT_DIR + "/" + IMPORT_FILE + " is " + srcSize + " bytes, larger than any EVI journal ("
-        + importMaxBytes + " at most), so nothing was imported");
-      return;
-    }
-    List<JournalRecord> all;
-    BridgeImport.Selection sel;
-    boolean marks;
-    try {
-      marks = importItemMarks.getAsBoolean();
-    } catch (RuntimeException e) {
-      marks = false;
-    }
-    try {
-      all = decode(JournalFile.readComplete(src, 0));
-      if (name == null && namesExpected && namesFlips(all)) {
-        importTries.put(account, tries); // not an attempt: the import waits for the character's name, read at the next packet after it
-        if (waitingForName.add(account))
-          log.accept("EVI journal: the import waits for this character's name (its trade history from another tracker is kept by name)");
-        return;
-      }
-    } catch (RuntimeException e) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: the import file could not be read or replayed, so nothing was imported: " + e.getMessage());
-      return;
-    }
-    // The player's stated former names (import/preferences.json "oldNames"), read only when the file holds flips kept by name.
-    OldNames oldNames = OldNames.NONE;
-    if (name != null && namesFlips(all)) {
-      Filepath prefs = root.joinSegment(IMPORT_DIR).joinSegment(PREFERENCES_FILE);
-      ImportFileState ps = importFileState(importFileLook.apply(prefs));
-      if (ps == ImportFileState.UNKNOWN) {
-        importTries.put(account, tries); // not an attempt: looked at again at the next packet, as the import file is
-        if (importUnknownLogged.add(account))
-          log.accept("EVI journal: " + IMPORT_DIR + "/" + PREFERENCES_FILE + " could not be checked just now (it may be in use by"
-            + " another program); the import waits and looks again at the next packet");
-        return;
-      }
-      if (ps == ImportFileState.PRESENT) {
-        try {
-          long n = JournalFile.size(prefs);
-          if (n > PREFERENCES_MAX_BYTES) throw new IllegalArgumentException(n + " bytes, larger than any preferences file");
-          oldNames = OldNames.parse(new String(JournalFile.readAll(prefs), StandardCharsets.UTF_8)); // whole: no trailing newline needed
-        } catch (IllegalArgumentException e) {
-          // The import runs once per account: never run it without former names the player may have meant to give.
-          importTries.put(account, IMPORT_TRIES);
-          log.accept("EVI journal: " + IMPORT_DIR + "/" + PREFERENCES_FILE + " could not be read (" + e.getMessage() + "), so nothing"
-            + " was imported; correct it, then switch the import setting off and on");
-          return;
-        }
-        if (oldNames.refusedCount() > 0)
-          log.accept("EVI journal: " + oldNames.refusedCount() + " former name(s) in " + IMPORT_DIR + "/" + PREFERENCES_FILE
-            + " oldNames were refused (mapped to two different current names, to no name, or to a name that is itself listed as a"
-            + " former name); trades kept under them are left out");
-      }
-    }
-    // The former data folder's salt (import/identity-salt.txt), when the player copied it: the bridge journalled this account under
-    // the id THAT salt gives, so the records are selected by it and filed under this account's own id. Absent: as before.
-    String from = account;
-    Filepath saltFile = root.joinSegment(IMPORT_DIR).joinSegment(SALT_FILE);
-    ImportFileState saltState = importFileState(importFileLook.apply(saltFile));
-    if (saltState == ImportFileState.UNKNOWN) {
-      importTries.put(account, tries); // not an attempt: looked at again at the next packet, as the import file is
-      if (importUnknownLogged.add(account))
-        log.accept("EVI journal: " + IMPORT_DIR + "/" + SALT_FILE + " could not be checked just now (it may be in use by another"
-          + " program); the import waits and looks again at the next packet");
-      return;
-    }
-    if (saltState == ImportFileState.PRESENT) {
-      String[] identity = identities.get(account);
-      if (identity == null) {
-        importTries.put(account, tries); // not an attempt: the plugin tells the identity at login
-        if (waitingForIdentity.add(account))
-          log.accept("EVI journal: the import waits for this account's identity (" + IMPORT_DIR + "/" + SALT_FILE + " names its records by it)");
-        return;
-      }
-      String salt;
-      try {
-        long n = JournalFile.size(saltFile);
-        if (n > SALT_MAX_BYTES) throw new IllegalArgumentException(n + " bytes, larger than any identity salt");
-        salt = new String(JournalFile.readAll(saltFile), StandardCharsets.UTF_8).replace("\uFEFF", "").trim();
-        if (salt.isEmpty()) throw new IllegalArgumentException("it is empty");
-      } catch (IllegalArgumentException e) {
-        // The import runs once per account: never run it under an id the player did not mean (the preferences.json rule).
-        importTries.put(account, IMPORT_TRIES);
-        log.accept("EVI journal: " + IMPORT_DIR + "/" + SALT_FILE + " could not be read (" + e.getMessage() + "), so nothing was"
-          + " imported; correct it, then switch the import setting off and on");
-        return;
-      }
-      from = AccountIds.of(salt, identity[0], identity[1]);
-    }
-    try {
-      sel = BridgeImport.select(all, from, marks, name, oldNames);
-    } catch (RuntimeException e) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: the import file could not be read or replayed, so nothing was imported: " + e.getMessage());
-      return;
-    }
-    if (broken.contains(account)) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: this account's journal has an unreadable line; import refused");
-      return;
-    }
-    List<JournalRecord> existing;
-    try {
-      existing = decode(JournalFile.readComplete(file(account), 0));
-    } catch (RuntimeException e) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: this account's journal has an unreadable line; import refused");
-      return;
-    }
-    List<JournalRecord> mine = from.equals(account) ? sel.records : rekey(sel.records, from, account);
-    List<JournalRecord> merged = BridgeImport.merge(mine, existing);
-    try {
-      Store.replay(merged, r -> {
-        throw new IllegalStateException("a validation replay must not write");
-      }).state(clock.getAsLong());
-    } catch (RuntimeException e) {
-      importTries.put(account, IMPORT_TRIES);
-      log.accept("EVI journal: the imported history does not replay, so nothing was imported: " + e);
-      return;
-    }
-    // An I/O failure here (a locked or blocked file) propagates to ingest, which keeps the packet; this
-    // attempt is already counted, so the import is tried again at a later packet, IMPORT_TRIES at most.
-    dir.createDirectories();
-    try {
-      JournalFile.writeNew(target, encode(mine));
-    } catch (JournalFile.AlreadyExists e) {
-      // Another client imported this account between the check above and the write: its file IS the import
-      // (written once, never changed), so this is success by another writer, not a failed attempt.
-      importDone.add(account);
-      rebuildNeeded = true;
-      log.accept("EVI journal: another client imported this account's old history at the same moment; its import is used and nothing was written here");
-      return;
-    }
-    importDone.add(account);
-    rebuildNeeded = true;
-    JsonObject m = new JsonObject();
-    m.addProperty("at", clock.getAsLong());
-    m.addProperty("imported", sel.records.size());
-    m.addProperty("keptFromPlugin", merged.size() - sel.records.size());
-    m.addProperty("bridgeRecords", sel.total);
-    m.addProperty("otherAccounts", sel.otherAccounts);
-    m.addProperty("notTiedToAnAccount", sel.notTiedToAnAccount);
-    m.addProperty("unresolved", sel.unresolved);
-    if (marks) m.addProperty("itemMarks", sel.itemMarks);
-    m.addProperty("flips", sel.flips);
-    m.addProperty("flipsOtherCharacters", sel.flipsOtherCharacters);
-    if (oldNames.present) {
-      m.addProperty("flipsViaOldNames", sel.flipsViaOldNames);
-      m.addProperty("flipsOldNamesRefused", sel.flipsOldNamesRefused);
-    }
-    if (!from.equals(account)) m.addProperty("viaIdentitySalt", true);
-    try {
-      JournalFile.writeNew(marker, (m.toString() + "\n").getBytes(StandardCharsets.UTF_8));
-    } catch (JournalFile.AlreadyExists e) {
-      log.accept("EVI journal: the import is done; its counts were already saved by another client");
-    } catch (IOException e) {
-      log.accept("EVI journal: the import is done, but its counts could not be saved: " + e);
-    }
-    log.accept("EVI journal: imported " + sel.records.size() + " of the import file's " + sel.total + " records for this account ("
-      + sel.otherAccounts + " belong to other accounts, " + (marks ? sel.itemMarks + " are item marks taken for every account, " : "")
-      + sel.notTiedToAnAccount + " name no account); " + sel.flips + " trades from another tracker under this character's name, "
-      + sel.flipsOtherCharacters + " under other names left out"
-      + (oldNames.present ? " (" + sel.flipsViaOldNames + " taken under this character's former names, " + sel.flipsOldNamesRefused
-        + " under refused former names)" : "")
-      + (from.equals(account) ? "" : "; this account's records were recognised by " + IMPORT_DIR + "/" + SALT_FILE));
-    if (saltState == ImportFileState.ABSENT && sel.otherAccounts > 0 && ownedCount(sel.records) == 0)
-      log.accept("EVI journal: none of the import file's records carry this account's id. If they were kept by the old companion"
-        + " app, its ids came from another identity salt: " + SALT_HINT + " into " + IMPORT_DIR + "/ (the README says where it is)"
-        + " before your other accounts import");
-  }
-
-  /** The records an account owns (packets, flips, purchases, marks naming its offers): every kind but the machine-wide ones. */
-  static int ownedCount(List<JournalRecord> records) {
-    int n = 0;
-    for (JournalRecord r : records)
-      if (!(r instanceof JournalRecord.PersonalUseItem || r instanceof JournalRecord.PersonalUseItemUndo || r instanceof JournalRecord.FlipsImported)) n++;
-    return n;
-  }
-
-  /**
-   * The same records with every value equal to {@code from} (an account id: 64 hex digits, so it is never part of anything else)
-   * replaced by {@code to}, through the journal's own line format. Records that do not name {@code from} are kept as they are.
-   */
-  private List<JournalRecord> rekey(List<JournalRecord> records, String from, String to) {
-    String q = '"' + from + '"', r = '"' + to + '"';
-    List<JournalRecord> out = new ArrayList<>(records.size());
-    for (JournalRecord x : records) {
-      String line = JournalCodec.encodeLine(x);
-      out.add(line.contains(q) ? JournalCodec.decode(parser.apply(line.replace(q, r))) : x);
-    }
-    return out;
-  }
-
-  /** Whether a bridge journal holds flip histories from another tracker that name a character. */
-  static boolean namesFlips(List<JournalRecord> all) {
-    for (JournalRecord r : all)
-      if (r instanceof JournalRecord.FlipsImported) for (ImportedFlip f : ((JournalRecord.FlipsImported) r).flips) if (f.account != null) return true;
-    return false;
-  }
-
-  /**
-   * Whether {@code account} is still waiting for an import file: null when it is not (the setting off, or the account
-   * imported), else the state of {@code import/events.jsonl} -- ABSENT is the only "waiting for a file" ({@link
-   * #importFileState}). An import already on disk (its imported file, or the counts marker on its own) is recorded as done
-   * here, so the line never asks for a file an account no longer needs.
-   */
-  private ImportFileState waitingForImportFile(String account) throws IOException {
-    ioCheck();
-    if (!importEnabled.getAsBoolean() || importDone.contains(account)) return null;
-    if (importedFile(account).exists() || dir.joinSegment(markerName(account)).exists()) {
-      importDone.add(account);
-      return null;
-    }
-    return importFileState(importFileLook.apply(root.joinSegment(IMPORT_DIR).joinSegment(IMPORT_FILE)));
-  }
-
-  /** Tells the import line {@code text} (null hides it), once per change. Journal thread. */
-  private void notice(String text) {
-    if (noticeSent && java.util.Objects.equals(text, noticeShown)) return;
-    noticeSent = true;
-    noticeShown = text;
-    Consumer<String> l = importNotice;
-    if (l != null) l.accept(text);
-  }
 }

@@ -1,11 +1,10 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.Offer;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
 import com.evi.live.market.HourBucket;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 
 /**
  * A fill model learned from the player's OWN offers, rather than assumed (bridge/fillModel.mjs {@code bandFor},
@@ -26,54 +25,41 @@ public final class FillModel {
   private FillModel() {}
 
   /** One band of order size as a share of the item's hourly volume (the thinner side). */
-  public static final class Band {
+  @RequiredArgsConstructor
+  static final class Band {
     public final String label;
-    public final double max;
-
-    Band(String label, double max) {
-      this.label = label;
-      this.max = max;
-    }
+    final double max;
   }
 
-  public static final List<Band> SHARE_BANDS = Collections.unmodifiableList(java.util.Arrays.asList(
+  static final List<Band> SHARE_BANDS = Collections.unmodifiableList(Arrays.asList(
     new Band("tiny (under 1% of an hour's volume)", 0.01),
     new Band("small (1-10%)", 0.10),
     new Band("moderate (10-50%)", 0.50),
     new Band("large (50-200%)", 2),
     new Band("huge (over 200%)", Double.POSITIVE_INFINITY)));
-  public static final int MIN_SAMPLES = 15;
+  static final int MIN_SAMPLES = 15;
   static final double MINUTES_PER_HOUR = 60;
 
   /** bandFor: the first band whose ceiling the share is under; -1 for none (NaN, Infinity). */
-  public static int bandFor(double share) {
+  static int bandFor(double share) {
     for (int i = 0; i < SHARE_BANDS.size(); i++) if (share < SHARE_BANDS.get(i).max) return i;
     return -1;
   }
 
   /** One observed offer: the minutes it was up and how it ended (filled, gave up, or still open when last seen). */
-  public static final class Sample {
-    public final double minutes;
-    public final boolean filled;
-    public final boolean gaveUp;
-    public final boolean open;
-
-    Sample(double minutes, boolean filled, boolean gaveUp, boolean open) {
-      this.minutes = minutes;
-      this.filled = filled;
-      this.gaveUp = gaveUp;
-      this.open = open;
-    }
+  @RequiredArgsConstructor
+  static final class Sample {
+    final double minutes;
+    public final boolean filled, gaveUp, open;
   }
 
-  public static final class BandStats {
-    public final String band;
-    public final List<Sample> samples;
-    public final int count;
-    public final int filledCount;
+  static final class BandStats {
+    final String band;
+    final List<Sample> samples;
+    public final int count, filledCount;
     /** The upper-middle filled time, or null with none filled. */
-    public final Double median;
-    public final boolean enough;
+    final Double median;
+    final boolean enough;
 
     BandStats(String band, List<Sample> samples, int count, int filledCount, Double median, boolean enough) {
       this.band = band;
@@ -85,9 +71,9 @@ public final class FillModel {
     }
   }
 
-  public static final class Model {
-    public final List<BandStats> bands;
-    public final int skipped;
+  static final class Model {
+    final List<BandStats> bands;
+    final int skipped;
 
     Model(List<BandStats> bands, int skipped) {
       this.bands = Collections.unmodifiableList(bands);
@@ -96,7 +82,7 @@ public final class FillModel {
   }
 
   /** bucketAt: the archived hour covering {@code whenMs}, by binary search over buckets sorted ascending; null for none. */
-  public static HourBucket bucketAt(List<HourBucket> buckets, double whenMs) {
+  static HourBucket bucketAt(List<HourBucket> buckets, double whenMs) {
     double ts = Math.floor(whenMs / 1000 / 3600) * 3600;
     int lo = 0, hi = buckets.size() - 1;
     while (lo <= hi) {
@@ -107,14 +93,6 @@ public final class FillModel {
       else hi = mid - 1;
     }
     return null;
-  }
-
-  /** predictedFillMinutes: the even-volume prediction on the thinner side; null with no usable volume. */
-  public static Double predictedFillMinutes(double quantity, VolumeRow entry) {
-    if (!(quantity > 0) || entry == null) return null;
-    double liquidity = VolumeRow.liquidity(entry);
-    if (!(liquidity > 0)) return null;
-    return quantity / (liquidity / MINUTES_PER_HOUR);
   }
 
   /**
@@ -169,25 +147,19 @@ public final class FillModel {
   }
 
   /** How often an offer of this size actually finished within the window, from the player's own record. */
-  public static final class Chance {
-    public final double probability;
-    public final int samples;
-    public final Double medianMinutes;
-    public final String band;
-
-    Chance(double probability, int samples, Double medianMinutes, String band) {
-      this.probability = probability;
-      this.samples = samples;
-      this.medianMinutes = medianMinutes;
-      this.band = band;
-    }
+  @RequiredArgsConstructor
+  static final class Chance {
+    final double probability;
+    final int samples;
+    final Double medianMinutes;
+    final String band;
   }
 
   /**
    * fillChance: null -- never a guess -- when the band is too thin or the inputs are unusable. An offer still running when
    * last seen says nothing about a window longer than it was up for, so it is left out of that window's denominator.
    */
-  public static Chance fillChance(Model model, double quantity, VolumeRow volumeEntry, double withinMinutes) {
+  static Chance fillChance(Model model, double quantity, VolumeRow volumeEntry, double withinMinutes) {
     if (model == null || !(quantity > 0) || !(withinMinutes > 0) || volumeEntry == null) return null;
     double liquidity = VolumeRow.liquidity(volumeEntry);
     if (!(liquidity > 0)) return null;
@@ -208,18 +180,18 @@ public final class FillModel {
    * fillChanceSentence: one plain sentence for a suggestion's reasoning, naming how many of the player's own offers it rests
    * on so a thin-but-usable band reads as the weak evidence it is; null with nothing trustworthy to say.
    */
-  public static String fillChanceSentence(Chance chance, double withinMinutes) {
+  static String fillChanceSentence(Chance chance, double withinMinutes) {
     if (chance == null) return null;
     double hours = withinMinutes / 60;
     String window = hours >= 1
-      ? (hours % 1 == 0 ? JsValues.text(hours) : JsValues.toFixed(hours, 1)) + " hour" + (hours == 1 ? "" : "s")
-      : JsValues.text(JsValues.jsRound(withinMinutes)) + " minutes";
+      ? (hours % 1 == 0 ? text(hours) : toFixed(hours, 1)) + " hour" + (hours == 1 ? "" : "s")
+      : text(jsRound(withinMinutes)) + " minutes";
     // No typical time when NONE of the offers filled (the maintainer, 7 Oct 2026, fixed in JS first): the band's median is
     // then null, which used to print "typically 0 minutes" beside "0% finished".
     Double median = chance.medianMinutes;
-    String typical = median == null || !JsValues.isFinite(median) ? ""
-      : ", typically " + (median < 90 ? JsValues.text(JsValues.jsRound(median)) + " minutes" : JsValues.toFixed(median / 60, 1) + " hours");
-    return "Of your own past offers this size relative to the item's trading, " + JsValues.text(JsValues.jsRound(chance.probability * 100)) + "% finished within "
+    String typical = median == null || !isFinite(median) ? ""
+      : ", typically " + (median < 90 ? text(jsRound(median)) + " minutes" : toFixed(median / 60, 1) + " hours");
+    return "Of your own past offers this size relative to the item's trading, " + text(jsRound(chance.probability * 100)) + "% finished within "
       + window + " (" + chance.samples + " offers" + typical + "). That is your own record, not a forecast.";
   }
 }

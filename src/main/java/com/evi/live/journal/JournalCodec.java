@@ -1,9 +1,8 @@
 package com.evi.live.journal;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.util.ArrayList;
-import java.util.List;
+import com.evi.live.journal.JournalRecord.*;
+import com.google.gson.*;
+import java.util.*;
 
 /**
  * The journal line format, both ways.
@@ -23,46 +22,46 @@ public final class JournalCodec {
 
   // ---------------------------------------------------------------------------------------------- decode
 
-  public static JournalRecord decode(JsonElement line) {
+  static JournalRecord decode(JsonElement line) {
     if (line == null || !line.isJsonObject()) throw new JournalException("Journal line is not an object");
     JsonObject r = line.getAsJsonObject();
     String type = Js.string(r.get("type"));
     if (type == null) type = "";
     switch (type) {
       case "flip-reopened": case "flip-removed": case "flip-restored":
-        return new JournalRecord.FlipMark(type, Js.string(r.get("id")));
+        return new FlipMark(type, Js.string(r.get("id")));
       case "flip":
-        return new JournalRecord.FlipRecord(flip(r.getAsJsonObject("flip")));
+        return new FlipRecord(flip(r.getAsJsonObject("flip")));
       case "personal-use":
-        return new JournalRecord.PersonalUse(false, Js.string(r.get("buyId")));
+        return new PersonalUse(false, Js.string(r.get("buyId")));
       case "personal-use-undo":
-        return new JournalRecord.PersonalUse(true, Js.string(r.get("buyId")));
+        return new PersonalUse(true, Js.string(r.get("buyId")));
       case "personal-use-item":
-        return new JournalRecord.PersonalUseItem(i(r, "itemId"), Js.number(r.get("kept")));
+        return new PersonalUseItem(i(r, "itemId"), Js.number(r.get("kept")));
       case "personal-use-item-undo":
-        return new JournalRecord.PersonalUseItemUndo(i(r, "itemId"));
+        return new PersonalUseItemUndo(i(r, "itemId"));
       case "flips-imported": {
         List<ImportedFlip> flips = new ArrayList<>();
         for (JsonElement e : r.getAsJsonArray("flips")) flips.add(imported(e.getAsJsonObject()));
-        return new JournalRecord.FlipsImported(flips);
+        return new FlipsImported(flips);
       }
       case "flips-import-removed":
-        return new JournalRecord.FlipsImportRemoved(Js.string(r.get("source")));
+        return new FlipsImportRemoved(Js.string(r.get("source")));
       case "purchase-recorded": {
         JsonObject o = r.getAsJsonObject("purchase");
-        return new JournalRecord.PurchaseRecorded(Js.string(o.get("offerId")), i(o, "itemId"), Js.string(o.get("name")),
+        return new PurchaseRecorded(Js.string(o.get("offerId")), i(o, "itemId"), Js.string(o.get("name")),
           l(o, "quantity"), l(o, "unitPrice"), l(o, "at"), Js.string(o.get("account")));
       }
       case "purchase-record-removed":
-        return new JournalRecord.PurchaseRecordRemoved(Js.string(r.get("offerId")));
+        return new PurchaseRecordRemoved(Js.string(r.get("offerId")));
       case "position-closed":
-        return new JournalRecord.PositionClosed(Js.string(r.get("buyId")), Js.string(r.get("reason")), l(r, "at"));
+        return new PositionClosed(Js.string(r.get("buyId")), Js.string(r.get("reason")), l(r, "at"));
       case "position-reopened":
-        return new JournalRecord.PositionReopened(Js.string(r.get("buyId")));
+        return new PositionReopened(Js.string(r.get("buyId")));
       default:
         // store.mjs treats every other record as a packet record (its apply() falls through to r.packet).
         if (!r.has("packet") || !r.get("packet").isJsonObject()) throw new JournalException("Journal line has no packet: type " + type);
-        return new JournalRecord.PacketRecord(l(r, "received"), packet(r.getAsJsonObject("packet")));
+        return new PacketRecord(l(r, "received"), packet(r.getAsJsonObject("packet")));
     }
   }
 
@@ -119,8 +118,8 @@ public final class JournalCodec {
   /** The line store.mjs would write for this record, without the trailing newline. */
   public static String encodeLine(JournalRecord rec) {
     Obj r = new Obj().put("type", str(rec.type()));
-    if (rec instanceof JournalRecord.PacketRecord) {
-      JournalRecord.PacketRecord x = (JournalRecord.PacketRecord) rec;
+    if (rec instanceof PacketRecord) {
+      var x = (PacketRecord) rec;
       Packet p = x.packet;
       List<String> offers = new ArrayList<>();
       for (Packet.SlotOffer o : p.offers) {
@@ -133,35 +132,35 @@ public final class JournalCodec {
       Obj pk = new Obj().put("version", num(p.version)).put("session", str(p.session)).put("account", str(p.account))
         .put("seq", num(p.seq)).put("ts", num(p.ts)).put("loggedIn", String.valueOf(p.loggedIn)).put("offers", arr(offers));
       r.put("received", num(x.received)).put("packet", pk.toString());
-    } else if (rec instanceof JournalRecord.FlipRecord) {
-      r.put("flip", flipJson(((JournalRecord.FlipRecord) rec).flip));
-    } else if (rec instanceof JournalRecord.FlipMark) {
-      r.put("id", str(((JournalRecord.FlipMark) rec).id));
-    } else if (rec instanceof JournalRecord.PersonalUse) {
-      r.put("buyId", str(((JournalRecord.PersonalUse) rec).buyId));
-    } else if (rec instanceof JournalRecord.PersonalUseItem) {
-      JournalRecord.PersonalUseItem x = (JournalRecord.PersonalUseItem) rec;
+    } else if (rec instanceof FlipRecord) {
+      r.put("flip", flipJson(((FlipRecord) rec).flip));
+    } else if (rec instanceof FlipMark) {
+      r.put("id", str(((FlipMark) rec).id));
+    } else if (rec instanceof PersonalUse) {
+      r.put("buyId", str(((PersonalUse) rec).buyId));
+    } else if (rec instanceof PersonalUseItem) {
+      var x = (PersonalUseItem) rec;
       r.put("itemId", num(x.itemId));
       if (x.kept != null) r.put("kept", dbl(x.kept));
-    } else if (rec instanceof JournalRecord.PersonalUseItemUndo) {
-      r.put("itemId", num(((JournalRecord.PersonalUseItemUndo) rec).itemId));
-    } else if (rec instanceof JournalRecord.FlipsImported) {
+    } else if (rec instanceof PersonalUseItemUndo) {
+      r.put("itemId", num(((PersonalUseItemUndo) rec).itemId));
+    } else if (rec instanceof FlipsImported) {
       List<String> flips = new ArrayList<>();
-      for (ImportedFlip f : ((JournalRecord.FlipsImported) rec).flips) flips.add(importedJson(f));
+      for (ImportedFlip f : ((FlipsImported) rec).flips) flips.add(importedJson(f));
       r.put("flips", arr(flips));
-    } else if (rec instanceof JournalRecord.FlipsImportRemoved) {
-      r.put("source", str(((JournalRecord.FlipsImportRemoved) rec).source));
-    } else if (rec instanceof JournalRecord.PurchaseRecorded) {
-      JournalRecord.PurchaseRecorded x = (JournalRecord.PurchaseRecorded) rec;
+    } else if (rec instanceof FlipsImportRemoved) {
+      r.put("source", str(((FlipsImportRemoved) rec).source));
+    } else if (rec instanceof PurchaseRecorded) {
+      var x = (PurchaseRecorded) rec;
       r.put("purchase", new Obj().put("offerId", str(x.offerId)).put("itemId", num(x.itemId)).put("name", str(x.name))
         .put("quantity", num(x.quantity)).put("unitPrice", num(x.unitPrice)).put("at", num(x.at)).put("account", str(x.account)).toString());
-    } else if (rec instanceof JournalRecord.PurchaseRecordRemoved) {
-      r.put("offerId", str(((JournalRecord.PurchaseRecordRemoved) rec).offerId));
-    } else if (rec instanceof JournalRecord.PositionClosed) {
-      JournalRecord.PositionClosed x = (JournalRecord.PositionClosed) rec;
+    } else if (rec instanceof PurchaseRecordRemoved) {
+      r.put("offerId", str(((PurchaseRecordRemoved) rec).offerId));
+    } else if (rec instanceof PositionClosed) {
+      var x = (PositionClosed) rec;
       r.put("buyId", str(x.buyId)).put("reason", str(x.reason)).put("at", num(x.at));
-    } else if (rec instanceof JournalRecord.PositionReopened) {
-      r.put("buyId", str(((JournalRecord.PositionReopened) rec).buyId));
+    } else if (rec instanceof PositionReopened) {
+      r.put("buyId", str(((PositionReopened) rec).buyId));
     } else {
       throw new IllegalArgumentException("unknown record " + rec.getClass());
     }
@@ -195,25 +194,19 @@ public final class JournalCodec {
       .put("imported", "true").toString();
   }
 
-  private static String str(String s) {
-    return s == null ? "null" : Js.quote(s);
-  }
+  private static String str(String s) { return s == null ? "null" : Js.quote(s); }
 
   // String(n) for an integer. Up to 2^53 that is every digit; past it JS prints the SHORTEST digits that
   // read back to the same double (4611686014132420608 is written 4611686014132420600), and a long that
   // came out of the JS-equal arithmetic in Js is always such a double, so the conversion loses nothing.
-  private static String num(long n) {
-    return Js.isSafe(n) ? Long.toString(n) : Js.numberToString((double) n);
-  }
+  private static String num(long n) { return Js.isSafe(n) ? Long.toString(n) : Js.numberToString((double) n); }
 
   private static String dbl(double d) {
     // JSON.stringify writes NaN and the infinities as null.
     return Double.isNaN(d) || Double.isInfinite(d) ? "null" : Js.numberToString(d);
   }
 
-  private static String arr(List<String> items) {
-    return "[" + String.join(",", items) + "]";
-  }
+  private static String arr(List<String> items) { return "[" + String.join(",", items) + "]"; }
 
   /** Keys in insertion order, values already JSON text. */
   private static final class Obj {
@@ -228,8 +221,6 @@ public final class JournalCodec {
       return this;
     }
 
-    @Override public String toString() {
-      return sb.toString() + "}";
-    }
+    @Override public String toString() { return sb.toString() + "}"; }
   }
 }

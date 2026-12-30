@@ -1,9 +1,6 @@
 package com.evi.live;
 
-import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.gameval.VarClientID;
-import net.runelite.api.gameval.VarPlayerID;
-import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.gameval.*;
 
 /**
  * Every client id EVI reads, under a name that says what it is.
@@ -52,6 +49,8 @@ final class GeIds {
   static final int CHATBOX_INPUT_TYPE = VarClientID.MESLAYERMODE;
   /** The text currently typed into the chatbox input -- what the hotkey writes and reads back. */
   static final int CHATBOX_INPUT_TEXT = VarClientID.MESLAYERINPUT;
+  /** 1 for a member's character, 0 for a free-to-play one. Read only together with the world type (EviLivePlugin.usableSlots). */
+  static final int PLAYER_MEMBER = VarClientID.PLAYERMEMBER;
   /** The player's inventory container. */
-  static final int INVENTORY = net.runelite.api.gameval.InventoryID.INV;
+  static final int INVENTORY = InventoryID.INV;
 }

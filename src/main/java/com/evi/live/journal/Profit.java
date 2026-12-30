@@ -1,7 +1,7 @@
 package com.evi.live.journal;
 
-import java.util.ArrayList;
-import java.util.List;
+import lombok.*;
+import java.util.*;
 
 /**
  * The sidebar's realised-profit line (server.mjs {@code profitSince}): every reviewed and automatic flip
@@ -11,25 +11,13 @@ import java.util.List;
  * is"), recorded in the project notes. The name says so, so no caller mistakes it for one account's figure. If it
  * is ever made per-account, that is the recommended fix there (the profit line, not the history tier).
  */
+@RequiredArgsConstructor
 public final class Profit {
   /** Null means "since EVI started matching" (the player never pressed Reset). */
   public final Long since;
   public final long gp;
-  public final int trades;
-  public final int winners;
-  public final int losers;
-  public final int unmatchedSales;
-  public final int openPositions;
+  public final int trades, winners, losers, unmatchedSales, openPositions;
 
-  Profit(Long since, long gp, int trades, int winners, int losers, int unmatchedSales, int openPositions) {
-    this.since = since;
-    this.gp = gp;
-    this.trades = trades;
-    this.winners = winners;
-    this.losers = losers;
-    this.unmatchedSales = unmatchedSales;
-    this.openPositions = openPositions;
-  }
 
   public static Profit sinceAllAccounts(StoreState st, Long since) {
     List<Long[]> counted = new ArrayList<>(); // {profit, lastSell}

@@ -76,7 +76,7 @@ public final class EngineIntentTest {
   // Math.round is half-UP: a median quantity of 2.5 is 3 (never 2), and -2.5 is -2.
   static void halfUpTies() {
     check(Medians.average(Arrays.asList(2.0, 3.0)) == 2.5, "personalHistory's median averages the middle pair");
-    check(Medians.upper(new long[]{2, 3}) == 3L, "the robust median takes the upper middle");
+    check(PortedOnly.upper(new long[]{2, 3}) == 3L, "the robust median takes the upper middle");
     Sizing.Sized s = Sizing.historyQuantity(561, 2.5, 1000, null, Double.NaN, null, Double.NaN, null, Sizing.SizingOptions.DEFAULT, Sizing.ItemGate.NONE);
     check(s != null && s.quantity == 3, "a 2.5 median is an order of 3");
     check(Sizing.estimateOfferFill(1, new VolumeRow(0, 60, 0, 60), 60).estimatedFillMinutes == 8, "7.5 minutes rounds up to 8");
@@ -85,9 +85,9 @@ public final class EngineIntentTest {
   // The PORT WARNING: no account owns nothing (JS's own predicate would count every account).
   static void accountScoping() {
     List<FifoMatcher.OpenPosition> pos = Arrays.asList(
-      new FifoMatcher.OpenPosition("acct-a", 561, null, null, 10, 10, null, 200, false),
-      new FifoMatcher.OpenPosition("acct-b", 565, null, null, 5, 5, null, 400, false),
-      new FifoMatcher.OpenPosition("", 561, null, null, 3, 3, null, 999, false)); // a record with an empty account owns nothing either
+      new FifoMatcher.OpenPosition("acct-a", 561, null, null, 10, 10, null, 200, false, null, null),
+      new FifoMatcher.OpenPosition("acct-b", 565, null, null, 5, 5, null, 400, false, null, null),
+      new FifoMatcher.OpenPosition("", 561, null, null, 3, 3, null, 999, false, null, null)); // a record with an empty account owns nothing either
     List<Offer> offers = Collections.singletonList(new Offer(0, "BUYING", null, 4151, null, 0, 0, 1, 2000000, false, null, "acct-b", null, null, null, null, null));
     for (String none : new String[]{null, ""}) {
       GeSlots.Exposure x = GeSlots.slotExposure(pos, offers, none);
@@ -117,19 +117,19 @@ public final class EngineIntentTest {
       }
     };
     // Cash allows 5 as well. Market order: cash first (binds at 5), then the share (5 is not < 5), then the limit (not < 5).
-    Sizing.Sized m = Sizing.marketQuantity(561, 11000, 1000, 5000.0, Double.NaN, row, Double.NaN, null, Sizing.SizingOptions.DEFAULT, limit5);
+    Sizing.Sized m = Sizing.marketQuantity(561, 11000, 1000, 5000.0, Double.NaN, row, null, Double.NaN, null, Sizing.SizingOptions.DEFAULT, limit5);
     check(m.quantity == 5 && m.cashLimited && !m.shareLimited && !m.limitLimited, "market: cash is checked first");
     // Pushed order: share (5), then the limit (5, not <), then cash (5, not <): the SHARE sentence.
-    Sizing.Sized p = Sizing.pushedQuantity(561, 11000, Double.NaN, 1000, 5000.0, row, Double.NaN, null, Sizing.SizingOptions.DEFAULT, limit5);
+    Sizing.Sized p = PortedOnly.pushedQuantity(561, 11000, Double.NaN, 1000, 5000.0, row, Double.NaN, null, Sizing.SizingOptions.DEFAULT, limit5);
     check(p.quantity == 5 && p.shareLimited && !p.cashLimited && !p.limitLimited, "pushed: the volume share is checked first and cash last");
     check(Sizing.gate(13190, 5, Sizing.ItemGate.NONE) == null, "the bond is never bought");
     // Market: cash (80), then the trade length (60 an hour over an hour is 60, so 40 fillable), then the stack share (40):
     // the length binds and the share, equal and later, does not. No volume share (0), so it cannot interfere.
     Sizing.SizingOptions noShare = new Sizing.SizingOptions(0, Double.NaN, false);
-    Sizing.Sized md = Sizing.marketQuantity(561, 11000, 1000, 80000.0, 0.5, new VolumeRow(2000, 60, 1000, 60), Double.NaN, 60.0, noShare, Sizing.ItemGate.NONE);
+    Sizing.Sized md = Sizing.marketQuantity(561, 11000, 1000, 80000.0, 0.5, new VolumeRow(2000, 60, 1000, 60), null, Double.NaN, 60.0, noShare, Sizing.ItemGate.NONE);
     check(md.quantity == 40 && md.cashLimited && md.durationLimited && !md.stackLimited, "market: the trade length is checked before the stack share");
     // Pushed: the buy-limit clip (5) comes BEFORE cash (also 5), so the sentence is the limit's.
-    Sizing.Sized pl = Sizing.pushedQuantity(561, 11000, Double.NaN, 1000, 5000.0, row, Double.NaN, null, noShare, limit5);
+    Sizing.Sized pl = PortedOnly.pushedQuantity(561, 11000, Double.NaN, 1000, 5000.0, row, Double.NaN, null, noShare, limit5);
     check(pl.quantity == 5 && pl.limitLimited && !pl.cashLimited, "pushed: the buy-limit clip is checked before cash");
   }
 

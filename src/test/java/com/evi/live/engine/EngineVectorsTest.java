@@ -77,7 +77,7 @@ public final class EngineVectorsTest {
       JsonArray vals = m.getAsJsonArray("values");
       long[] a = new long[vals.size()];
       for (int i = 0; i < a.length; i++) a[i] = exactLong(vals.get(i));
-      same("upperMedian#" + medians++, m.get("result"), number(Medians.upper(a)));
+      same("upperMedian#" + medians++, m.get("result"), number(PortedOnly.upper(a)));
     }
     int limits = 0;
     for (JsonElement e : v.getAsJsonObject("limitFor").getAsJsonArray("vectors")) {
@@ -421,10 +421,10 @@ public final class EngineVectorsTest {
       case "market":
         if (!Gates.liquidityFloorMet(VolumeRow.liquidity(row), target, num(in.get("minVolumeInWindow")), num(in.get("minHourlyVolume")), LevelSettings.forRequest(null)))
           return JsonNull.INSTANCE;
-        s = Sizing.marketQuantity(itemId, num(in.get("limit")), low, maxSpend, maxStackShare, row, typical, target, options, gate);
+        s = Sizing.marketQuantity(itemId, num(in.get("limit")), low, maxSpend, maxStackShare, row, null, typical, target, options, gate);
         break;
       default:
-        s = Sizing.pushedQuantity(itemId, num(in.get("limitOf")), num(in.get("scannerQty")), low, maxSpend, row, typical, target, options, gate);
+        s = PortedOnly.pushedQuantity(itemId, num(in.get("limitOf")), num(in.get("scannerQty")), low, maxSpend, row, typical, target, options, gate);
     }
     if (s == null) return JsonNull.INSTANCE;
     JsonObject out = new JsonObject(), flags = new JsonObject();
@@ -531,7 +531,7 @@ public final class EngineVectorsTest {
       }
       JsonObject o = x.getAsJsonObject();
       out.add(new FifoMatcher.OpenPosition(str(o.get("account")), (int) exactLong(o.get("itemId")), null, null, longOr0(o.get("remaining")),
-        longOr0(o.get("remaining")), null, num(o.get("unitCost")), false));
+        longOr0(o.get("remaining")), null, num(o.get("unitCost")), false, null, null));
     }
     return out;
   }

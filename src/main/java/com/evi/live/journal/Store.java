@@ -1,22 +1,10 @@
 package com.evi.live.journal;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.function.Supplier;
+import static com.evi.live.Texts.text;
+import com.evi.live.journal.JournalRecord.*;
+import lombok.*;
+import com.google.gson.*;
+import java.util.*;
 
 /**
  * The journal: every GE offer EVI has seen, the flips made from them, and the player's own marks. Ported
@@ -67,8 +55,7 @@ public final class Store {
   /** A client session as the store tracks it (store.mjs {@code this.sessions} values). */
   static final class Session {
     final String account;
-    long seq;
-    long lastSeen;
+    long seq, lastSeen;
     final boolean loggedIn;
     final List<String> slots;
     Long capturedAt;
@@ -83,10 +70,10 @@ public final class Store {
   }
 
   private final Journal journal;
-  private final Map<String, Offer> offers = new LinkedHashMap<>();
+  final Map<String, Offer> offers = new LinkedHashMap<>();
   private final Map<String, Session> sessions = new LinkedHashMap<>();
-  private final List<ManualFlip> flips = new ArrayList<>();
-  private final Set<String> personalUse = new LinkedHashSet<>();
+  final List<ManualFlip> flips = new ArrayList<>();
+  final Set<String> personalUse = new LinkedHashSet<>();
   private final Set<Integer> personalUseItems = new LinkedHashSet<>();
   private final Map<Integer, Long> personalUseKept = new LinkedHashMap<>();
   private final Map<String, String> alias = new HashMap<>();
@@ -104,101 +91,109 @@ public final class Store {
   private final Map<String, Long> endedUnseen = new LinkedHashMap<>();
 
   /** An account's most recent logged-in packet: its session and resolved slots. */
+  @RequiredArgsConstructor
   private static final class LastLogin {
     final String session;
     final String[] slots;
-
-    LastLogin(String session, String[] slots) {
-      this.session = session;
-      this.slots = slots;
-    }
   }
   private final Map<String, FifoMatcher.Closed> closed = new LinkedHashMap<>();
   private List<ImportedFlip> importedFlips = new ArrayList<>();
   private Set<String> importedFingerprints = new HashSet<>();
   private Set<String> importedContent = new HashSet<>();
   private int linkedCount;
+  // The history half of state() -- everything but the sessions and their slots -- changes only when a record is applied:
+  // every change to the fields above goes through apply(). So it is kept between polls and worked out again after the
+  // next record, instead of matching every offer ever seen on each two-second poll. Sessions and slots depend on the
+  // clock and on heartbeats (which apply nothing) and are worked out every time. Journal thread only, like the store.
+  private long revision;
+  private StoreState kept;
+  private long keptRevision = -1;
 
   /**
    * The imported flip histories as they stand after every record so far (removals applied, a repeated fingerprint skipped):
    * the very objects of the records that hold them. Read-only; the import's selection uses it to take exactly the flips the
    * bridge still holds.
    */
-  List<ImportedFlip> importedFlipsNow() {
-    return Collections.unmodifiableList(importedFlips);
+  List<ImportedFlip> importedFlipsNow() { return Collections.unmodifiableList(importedFlips); }
+
+  /** The reviewed flips of {@code account} that still count (not removed). */
+  List<ManualFlip> reviewedFlipsNow(String account) {
+    List<ManualFlip> out = new ArrayList<>();
+    for (ManualFlip f : flips) if (!f.isRemoved() && Objects.equals(account, f.account)) out.add(f);
+    return out;
   }
 
   /** An empty store (a fresh install). */
-  public Store(Journal journal) {
-    this.journal = Objects.requireNonNull(journal, "journal");
-  }
+  public Store(Journal journal) { this.journal = Objects.requireNonNull(journal, "journal"); }
 
   /**
    * The bridge's constructor: replay a journal, then mark every session as not seen (a replayed session
    * is history, not a live connection).
    */
-  public static Store replay(Iterable<JournalRecord> records, Journal journal) {
+  static Store replay(Iterable<JournalRecord> records, Journal journal) {
     Store s = new Store(journal);
     for (JournalRecord r : records) s.apply(r);
-    for (Session x : s.sessions.values()) x.lastSeen = 0;
+    s.endReplay();
     return s;
   }
 
-  private void append(JournalRecord r) {
+  /** The end of a replay, for a caller that applies a journal record by record: no replayed session is a live connection. */
+  void endReplay() { for (Session x : sessions.values()) x.lastSeen = 0; }
+
+  void append(JournalRecord r) {
     journal.append(r);
     apply(r);
   }
 
   /** Every offer the journal knows, in first-seen order. Read-only. */
-  public Collection<Offer> offers() {
-    return Collections.unmodifiableCollection(offers.values());
-  }
+  public Collection<Offer> offers() { return Collections.unmodifiableCollection(offers.values()); }
 
   /** The original offerId a login-time id was linked to, or the id itself. */
-  public String resolve(String offerId) {
+  String resolve(String offerId) {
     String a = alias.get(offerId);
     return a != null ? a : offerId;
   }
 
   void apply(JournalRecord rec) {
-    if (rec instanceof JournalRecord.FlipMark) {
-      JournalRecord.FlipMark r = (JournalRecord.FlipMark) rec;
+    revision++; // first: whatever this record changes, the kept history is no longer current
+    if (rec instanceof FlipMark) {
+      var r = (FlipMark) rec;
       ManualFlip f = findFlip(r.id);
       if (f == null) return;
-      if (JournalRecord.FlipMark.REOPENED.equals(r.type())) {
+      if (FlipMark.REOPENED.equals(r.type())) {
         f.removed = true;
         f.reopened = true;
       } else {
-        f.removed = JournalRecord.FlipMark.REMOVED.equals(r.type());
+        f.removed = FlipMark.REMOVED.equals(r.type());
       }
-    } else if (rec instanceof JournalRecord.FlipRecord) {
-      flips.add(((JournalRecord.FlipRecord) rec).flip);
-    } else if (rec instanceof JournalRecord.PersonalUse) {
-      JournalRecord.PersonalUse r = (JournalRecord.PersonalUse) rec;
+    } else if (rec instanceof FlipRecord) {
+      flips.add(((FlipRecord) rec).flip);
+    } else if (rec instanceof PersonalUse) {
+      var r = (PersonalUse) rec;
       if (r.undo) personalUse.remove(resolve(r.buyId));
       else personalUse.add(resolve(r.buyId));
-    } else if (rec instanceof JournalRecord.PersonalUseItem) {
+    } else if (rec instanceof PersonalUseItem) {
       // kept = how many of this item the player holds FOR USE. A record with none (pre 1 Oct 2026) stays
       // a blanket exclusion; re-marking RAISES the count, never lowers it.
-      JournalRecord.PersonalUseItem r = (JournalRecord.PersonalUseItem) rec;
+      var r = (PersonalUseItem) rec;
       personalUseItems.add(r.itemId);
       if (r.kept != null && Js.isSafeInteger(r.kept) && r.kept >= 1 && r.kept <= Js.INT32_MAX) {
         Long had = personalUseKept.get(r.itemId);
         personalUseKept.put(r.itemId, Math.max(r.kept.longValue(), had == null ? 0 : had));
       }
-    } else if (rec instanceof JournalRecord.PersonalUseItemUndo) {
-      int itemId = ((JournalRecord.PersonalUseItemUndo) rec).itemId;
+    } else if (rec instanceof PersonalUseItemUndo) {
+      int itemId = ((PersonalUseItemUndo) rec).itemId;
       personalUseItems.remove(itemId);
       personalUseKept.remove(itemId);
-    } else if (rec instanceof JournalRecord.FlipsImported) {
-      for (ImportedFlip f : ((JournalRecord.FlipsImported) rec).flips) {
+    } else if (rec instanceof FlipsImported) {
+      for (ImportedFlip f : ((FlipsImported) rec).flips) {
         if (importedFingerprints.contains(f.fp)) continue;
         importedFingerprints.add(f.fp);
         importedContent.add(f.contentKey());
         importedFlips.add(f);
       }
-    } else if (rec instanceof JournalRecord.FlipsImportRemoved) {
-      String source = ((JournalRecord.FlipsImportRemoved) rec).source;
+    } else if (rec instanceof FlipsImportRemoved) {
+      String source = ((FlipsImportRemoved) rec).source;
       List<ImportedFlip> kept = new ArrayList<>();
       for (ImportedFlip f : importedFlips) if (!Objects.equals(f.source, source)) kept.add(f);
       importedFlips = kept;
@@ -208,27 +203,27 @@ public final class Store {
         importedFingerprints.add(f.fp);
         importedContent.add(f.contentKey());
       }
-    } else if (rec instanceof JournalRecord.PurchaseRecorded) {
+    } else if (rec instanceof PurchaseRecorded) {
       // A purchase the player made while EVI was not watching: joins the offer pool as a finished buy,
       // marked recorded so what EVI observed and what it was told stay distinguishable.
-      JournalRecord.PurchaseRecorded o = (JournalRecord.PurchaseRecorded) rec;
+      var o = (PurchaseRecorded) rec;
       offers.put(o.offerId, new Offer(-1, "BOUGHT", o.offerId, o.itemId, o.name, o.unitPrice, o.quantity, o.quantity,
         Js.multiply(o.unitPrice, o.quantity), true, null, o.account, "recorded", o.at, o.at, o.at, Boolean.TRUE));
-    } else if (rec instanceof JournalRecord.PurchaseRecordRemoved) {
-      offers.remove(((JournalRecord.PurchaseRecordRemoved) rec).offerId);
-    } else if (rec instanceof JournalRecord.PositionClosed) {
-      JournalRecord.PositionClosed r = (JournalRecord.PositionClosed) rec;
+    } else if (rec instanceof PurchaseRecordRemoved) {
+      offers.remove(((PurchaseRecordRemoved) rec).offerId);
+    } else if (rec instanceof PositionClosed) {
+      var r = (PositionClosed) rec;
       closed.put(r.buyId, new FifoMatcher.Closed(r.reason, r.at));
-    } else if (rec instanceof JournalRecord.PositionReopened) {
-      closed.remove(((JournalRecord.PositionReopened) rec).buyId);
-    } else if (rec instanceof JournalRecord.PacketRecord) {
-      applyPacket((JournalRecord.PacketRecord) rec);
+    } else if (rec instanceof PositionReopened) {
+      closed.remove(((PositionReopened) rec).buyId);
+    } else if (rec instanceof PacketRecord) {
+      applyPacket((PacketRecord) rec);
     } else {
       throw new IllegalArgumentException("unknown record " + rec.type());
     }
   }
 
-  private void applyPacket(JournalRecord.PacketRecord r) {
+  private void applyPacket(PacketRecord r) {
     Packet p = r.packet;
     List<String> slotIds = new ArrayList<>();
     for (Packet.SlotOffer o : p.offers) slotIds.add(o.offerId);
@@ -324,7 +319,7 @@ public final class Store {
       if (o.empty()) continue;
       changed = differs(o);
     }
-    if (changed) append(new JournalRecord.PacketRecord(now, p));
+    if (changed) append(new PacketRecord(now, p));
     Session session = sessions.get(p.session);
     session.lastSeen = now;
     session.seq = p.seq;
@@ -356,7 +351,7 @@ public final class Store {
   public StoreState state(long now) {
     List<StoreState.SessionView> sessionViews = new ArrayList<>();
     List<Offer> slots = new ArrayList<>();
-    for (Map.Entry<String, Session> e : sessions.entrySet()) {
+    for (var e : sessions.entrySet()) {
       Session s = e.getValue();
       boolean live = s.lastSeen > now - 30000 && s.capturedAt != null && s.capturedAt > now - 30000;
       sessionViews.add(new StoreState.SessionView(e.getKey(), s, live));
@@ -366,6 +361,12 @@ public final class Store {
         if (o != null) slots.add(o);
       }
     }
+    List<Offer> active = new ArrayList<>(), occupied = new ArrayList<>();
+    for (Offer o : slots) {
+      if (!o.finished()) active.add(o);
+      if (!"EMPTY".equals(o.state)) occupied.add(o);
+    }
+    if (kept != null && keptRevision == revision) return new StoreState(now, sessionViews, active, occupied, kept);
     // Cancellations with nothing filled moved no items or GP: not "completed" trades.
     List<Offer> completedOffers = new ArrayList<>();
     for (Offer o : offers.values()) if (o.finished() && !(o.state.startsWith("CANCELLED") && o.filled == 0)) completedOffers.add(o);
@@ -383,13 +384,13 @@ public final class Store {
     // filled units, as last seen, are an open lot (FifoMatcher.computeAutoFlips), unless it is matched or personal use.
     List<FifoMatcher.EndedUnseen> unseenOffers = new ArrayList<>();
     List<StoreState.EndedUnseenOffer> unseen = new ArrayList<>();
-    for (Map.Entry<String, Long> e : endedUnseen.entrySet()) {
+    for (var e : endedUnseen.entrySet()) {
       unseen.add(new StoreState.EndedUnseenOffer(e.getKey(), e.getValue()));
       Offer o = offers.get(e.getKey());
       if (o != null && ("sell".equals(o.side()) || (!used.contains(o.offerId) && !personalUse.contains(o.offerId))))
         unseenOffers.add(new FifoMatcher.EndedUnseen(o, e.getValue()));
     }
-    FifoMatcher.Result auto = FifoMatcher.computeAutoFlips(pool, closed, unseenOffers, new ArrayList<>(offers.values()));
+    var auto = FifoMatcher.computeAutoFlips(pool, closed, unseenOffers, new ArrayList<>(offers.values()));
     List<ManualFlip> manual = new ArrayList<>(), removed = new ArrayList<>();
     for (ManualFlip f : flips) (f.isRemoved() ? removed : manual).add(f);
     // Two sums, then their sum: JS's order of additions, which matters only past 2^53 (see Js.add).
@@ -405,11 +406,6 @@ public final class Store {
       if (o != null) puItemIds.add(o.itemId);
     }
     for (Integer id : personalUseItems) if (!personalUseKept.containsKey(id)) puItemIds.add(id);
-    List<Offer> active = new ArrayList<>(), occupied = new ArrayList<>();
-    for (Offer o : slots) {
-      if (!o.finished()) active.add(o);
-      if (!"EMPTY".equals(o.state)) occupied.add(o);
-    }
     List<Offer> newestFirst = new ArrayList<>(completedOffers);
     newestFirst.sort((a, b) -> Js.compare(num(b.updated), num(a.updated)));
     List<StoreState.CompletedOffer> completed = new ArrayList<>();
@@ -435,24 +431,26 @@ public final class Store {
       summary = new StoreState.ImportedSummary(importedFlips.size(), items.size(), profit, from, to, new ArrayList<>(sources));
     }
     List<StoreState.ClosedPosition> closedPositions = new ArrayList<>();
-    for (Map.Entry<String, FifoMatcher.Closed> e : closed.entrySet()) {
+    for (var e : closed.entrySet()) {
       Offer o = offers.get(e.getKey());
       closedPositions.add(new StoreState.ClosedPosition(e.getKey(), e.getValue().reason, e.getValue().at,
         o == null ? null : o.name, o == null ? null : o.itemId, o == null ? null : o.account));
     }
-    return new StoreState(now, sessionViews, active, occupied, completed, manual, removed, auto, FifoMatcher.dataHealthOf(auto, puBuys),
+    var fresh = new StoreState(now, sessionViews, active, occupied, completed, manual, removed, auto, FifoMatcher.dataHealthOf(auto, puBuys),
       new ArrayList<>(personalUse), new ArrayList<>(puItemIds), new ArrayList<>(personalUseItems), new TreeMap<>(personalUseKept),
       new ArrayList<>(importedFlips), summary, closedPositions, linkedCount, unseen, netProfit, manual.size() + auto.flips.size());
+    kept = fresh;
+    keptRevision = revision;
+    return fresh;
   }
 
-  private static double num(Long v) {
-    return v == null ? Double.NaN : v;
-  }
+  /** Drops the kept history, so the next state() works everything out again. For tests that compare the two. */
+  void forgetHistory() { kept = null; }
+
+  private static double num(Long v) { return v == null ? Double.NaN : v; }
 
   /** How much of an item THIS account bought in the last four hours (see {@link BuyLimitUsage}). */
-  public BuyLimitUsage buyLimitUsage(String account, int itemId, long now) {
-    return BuyLimitUsage.of(offers.values(), account, itemId, now);
-  }
+  public BuyLimitUsage buyLimitUsage(String account, int itemId, long now) { return BuyLimitUsage.of(offers.values(), account, itemId, now); }
 
   // ------------------------------------------------------------------------------------------ mutators
   //
@@ -468,7 +466,7 @@ public final class Store {
     if (c != null && !Js.isBoolean(c)) throw new JournalException("Missing closed flag");
     boolean close = c == null || c.getAsBoolean(); // the JS default applies only when the key is absent
     if (!close) {
-      if (closed.containsKey(buyId)) append(new JournalRecord.PositionReopened(buyId));
+      if (closed.containsKey(buyId)) append(new PositionReopened(buyId));
       return;
     }
     String reason = Js.string(args.get("reason"));
@@ -485,11 +483,11 @@ public final class Store {
     boolean open = false;
     for (FifoMatcher.OpenPosition p : st.autoOpenPositions) open |= buyId.equals(p.buyId);
     if (!open) throw new JournalException("That purchase is not an open position.");
-    append(new JournalRecord.PositionClosed(buyId, reason, now));
+    append(new PositionClosed(buyId, reason, now));
   }
 
   public void closePosition(String buyId, String reason, long now) {
-    JsonObject a = new JsonObject();
+    var a = new JsonObject();
     if (buyId != null) a.addProperty("buyId", buyId);
     if (reason != null) a.addProperty("reason", reason);
     closePosition(a, now);
@@ -506,27 +504,22 @@ public final class Store {
     if (o == null || !"buy".equals(o.side()) || !(o.finished() || endedUnseen.containsKey(buyId)) || !o.knownStart || !(o.filled > 0))
       throw new JournalException("Unknown or not-yet-observed buy");
     if (personal == personalUse.contains(buyId)) return;
-    append(new JournalRecord.PersonalUse(!personal, buyId));
+    append(new PersonalUse(!personal, buyId));
   }
 
   public void markPersonalUse(String buyId, boolean personal) {
-    JsonObject a = new JsonObject();
+    var a = new JsonObject();
     if (buyId != null) a.addProperty("buyId", buyId);
     a.addProperty("personal", personal);
     markPersonalUse(a);
   }
 
   /** The reply to an item-level mark: kept appears only when there is one (an exact shape test asserts it). */
-  public static final class PersonalUseItemReply {
+  @RequiredArgsConstructor
+  static final class PersonalUseItemReply {
     public final int itemId;
-    public final boolean personal;
-    public final Long kept;
-
-    PersonalUseItemReply(int itemId, boolean personal, Long kept) {
-      this.itemId = itemId;
-      this.personal = personal;
-      this.kept = kept;
-    }
+    final boolean personal;
+    final Long kept;
   }
 
   /**
@@ -544,96 +537,22 @@ public final class Store {
     Long had = personalUseKept.get(itemId);
     boolean raises = personal && already && keep != null && keep > (had == null ? 0 : had);
     if (personal != already || raises) {
-      if (personal) append(new JournalRecord.PersonalUseItem(itemId, keep));
-      else append(new JournalRecord.PersonalUseItemUndo(itemId));
+      if (personal) append(new PersonalUseItem(itemId, keep));
+      else append(new PersonalUseItemUndo(itemId));
     }
     Long now = personalUseKept.get(itemId);
     return new PersonalUseItemReply(itemId, personal, personal ? now : null);
   }
 
-  public PersonalUseItemReply markPersonalUseItem(int itemId, boolean personal, Long kept) {
-    JsonObject a = new JsonObject();
-    a.addProperty("itemId", itemId);
-    a.addProperty("personal", personal);
-    if (kept != null) a.addProperty("kept", kept);
-    return markPersonalUseItem(a);
-  }
-
   /** The Java-only refusal in closePosition when the journal's totals are past 2^63 (see there). */
   static final String TOO_LARGE_TO_ANSWER =
-    "This journal's GP totals are past what EVI can count exactly, so it cannot tell which positions are open. Treat the journal as corrupted";
-
-  /** The Java-only refusal in recordPurchase (see there). */
-  static final String TOO_LARGE_TO_RECORD =
-    "That purchase is too large to record: its total cost is past 9,007,199,254,740,991 GP, the most EVI can count exactly";
-
-  /** recordPurchase's reply: {removed} | {recorded:0, offerId, duplicate:true} | {recorded:1, offerId, cost}. */
-  public static final class RecordResult {
-    public final Integer removed;
-    public final Integer recorded;
-    public final String offerId;
-    public final Boolean duplicate;
-    public final Long cost;
-
-    RecordResult(Integer removed, Integer recorded, String offerId, Boolean duplicate, Long cost) {
-      this.removed = removed;
-      this.recorded = recorded;
-      this.offerId = offerId;
-      this.duplicate = duplicate;
-      this.cost = cost;
-    }
-  }
-
-  /**
-   * A purchase EVI did not see, told to it afterwards: stored as exactly that (recorded:true), never
-   * disguised as an observation, and nothing in it estimated. Undone with remove:true and its offerId.
-   */
-  public RecordResult recordPurchase(JsonObject a, long now) {
-    if (a.has("remove") && Js.isBoolean(a.get("remove")) && a.get("remove").getAsBoolean()) {
-      String offerId = Js.string(a.get("offerId"));
-      if (offerId == null || !offerId.startsWith("recorded:")) throw new JournalException("Name the recorded purchase to remove");
-      if (!offers.containsKey(offerId)) return new RecordResult(0, null, null, null, null);
-      append(new JournalRecord.PurchaseRecordRemoved(offerId));
-      return new RecordResult(1, null, null, null, null);
-    }
-    if (!Js.integer(a.get("itemId"), 1, Js.INT32_MAX)) throw new JournalException("A recorded purchase needs an item id");
-    String name = Js.string(a.get("name"));
-    if (name == null || name.isEmpty() || name.length() > 150) throw new JournalException("A recorded purchase needs the item name");
-    if (!Js.integer(a.get("quantity"), 1, Js.INT32_MAX)) throw new JournalException("Quantity must be a whole number of at least one");
-    if (!Js.integer(a.get("unitPrice"), 1, Js.INT32_MAX)) throw new JournalException("Price each must be a whole number of at least one gp");
-    if (!Js.integer(a.get("at"), Tax.TAX_ERA_START_MS, now)) throw new JournalException("The purchase time must be in the past, and after 30 May 2025");
-    int itemId = (int) (double) Js.number(a.get("itemId"));
-    long quantity = (long) (double) Js.number(a.get("quantity"));
-    long unitPrice = (long) (double) Js.number(a.get("unitPrice"));
-    long at = (long) (double) Js.number(a.get("at"));
-    // JAVA ONLY, and the one place this port refuses what the bridge accepts: a total cost past 2^53 - 1
-    // (9,007,199,254,740,991 gp), which JS can no longer hold exactly and Java's running totals could
-    // eventually carry past 2^63. Each factor is already capped at 2^31 - 1; a real Grand Exchange trade
-    // is under 2.2e12 (max cash plus every platinum token), more than four thousand times below this.
-    if (!Js.isSafe(Js.multiply(unitPrice, quantity))) throw new JournalException(TOO_LARGE_TO_RECORD);
-    String given = Js.string(a.get("offerId"));
-    String id = given != null && !given.isEmpty() && given.startsWith("recorded:") ? given
-      : "recorded:" + itemId + ":" + at + ":" + unitPrice + ":" + quantity;
-    if (offers.containsKey(id)) return new RecordResult(null, 0, id, Boolean.TRUE, null);
-    String account = Js.string(a.get("account"));
-    account = account != null && !account.isEmpty() ? (account.length() > 80 ? account.substring(0, 80) : account) : "recorded";
-    append(new JournalRecord.PurchaseRecorded(id, itemId, name, quantity, unitPrice, at, account));
-    return new RecordResult(null, 1, id, null, Js.multiply(unitPrice, quantity));
-  }
+    text("too-large-to-answer");
 
   /** importFlips's reply: {removed, total} or {accepted, duplicates, total}. */
-  public static final class ImportResult {
-    public final Integer removed;
-    public final Integer accepted;
-    public final Integer duplicates;
+  @RequiredArgsConstructor
+  static final class ImportResult {
+    public final Integer removed, accepted, duplicates;
     public final int total;
-
-    ImportResult(Integer removed, Integer accepted, Integer duplicates, int total) {
-      this.removed = removed;
-      this.accepted = accepted;
-      this.duplicates = duplicates;
-      this.total = total;
-    }
   }
 
   /**
@@ -647,7 +566,7 @@ public final class Store {
     if (a.has("remove") && Js.isBoolean(a.get("remove")) && a.get("remove").getAsBoolean()) {
       int removed = 0;
       for (ImportedFlip f : importedFlips) if (source.equals(f.source)) removed++;
-      if (removed > 0) append(new JournalRecord.FlipsImportRemoved(source));
+      if (removed > 0) append(new FlipsImportRemoved(source));
       return new ImportResult(removed, null, null, importedFlips.size());
     }
     JsonElement fe = a.get("flips");
@@ -675,7 +594,7 @@ public final class Store {
       long lastSell = (long) (double) Js.number(f.get("lastSell"));
       String account = Js.string(f.get("account"));
       if (account != null && account.length() > 80) account = account.substring(0, 80);
-      ImportedFlip row = new ImportedFlip(fp, source, (int) (double) Js.number(f.get("itemId")), item,
+      var row = new ImportedFlip(fp, source, (int) (double) Js.number(f.get("itemId")), item,
         (long) (double) Js.number(f.get("quantity")), capital, capital + profit, profit, firstBuy, lastSell,
         (double) (lastSell - firstBuy) / 3600000, account);
       String content = row.contentKey();
@@ -690,133 +609,11 @@ public final class Store {
       batchContent.add(content);
       clean.add(row);
     }
-    if (!clean.isEmpty()) append(new JournalRecord.FlipsImported(clean));
+    if (!clean.isEmpty()) append(new FlipsImported(clean));
     return new ImportResult(null, clean.size(), flipsIn.size() - clean.size(), importedFlips.size());
   }
 
-  /**
-   * Manual review: match a finished buy to the later finished sales of the same account and item. Proceeds
-   * are the exact tax calculation unless the sales filled at mixed prices, when the player must state
-   * them. newId stands in for randomUUID so a test can pin it.
-   */
-  public ManualFlip confirm(JsonObject a, long now, Supplier<String> newId) {
-    JsonElement sellIdsEl = a.get("sellIds");
-    List<JsonElement> ids = new ArrayList<>();
-    boolean isArray;
-    if (sellIdsEl == null || sellIdsEl.isJsonNull()) {
-      isArray = true;
-      ids.add(a.get("sellId"));
-    } else {
-      isArray = sellIdsEl.isJsonArray();
-      if (isArray) for (JsonElement e : sellIdsEl.getAsJsonArray()) ids.add(e);
-    }
-    Set<String> distinct = new HashSet<>();
-    boolean bad = !isArray || ids.isEmpty() || ids.size() > 100;
-    for (JsonElement e : ids) {
-      if (bad) break;
-      bad = !Packet.id(e);
-      if (!bad) distinct.add(e.getAsString());
-    }
-    if (bad || distinct.size() != ids.size()) throw new JournalException("Choose distinct completed sales");
-    String buyId = resolve(Js.string(a.get("buyId")));
-    if (personalUse.contains(buyId))
-      throw new JournalException("That purchase is marked as personal use, so it is not a flip. Unmark it first if it really was one.");
-    List<String> sorted = new ArrayList<>();
-    for (JsonElement e : ids) sorted.add(resolve(e.getAsString()));
-    Collections.sort(sorted); // String order is UTF-16 code unit order, as Array.prototype.sort's default
-    if (new HashSet<>(sorted).size() != sorted.size()) throw new JournalException("Choose distinct completed sales");
-    for (ManualFlip f : flips) {
-      if (f.isReopened() || !Objects.equals(f.buyId, buyId)) continue;
-      List<String> theirs = new ArrayList<>(f.sellIdsOrSingle());
-      theirs.sort(Store::jsDefaultCompare);
-      if (!theirs.equals(sorted)) continue;
-      if (f.isRemoved()) throw new JournalException("This flip was removed. Restore it before reusing this match.");
-      return f;
-    }
-    Offer b = buyId == null ? null : offers.get(buyId);
-    List<Offer> sales = new ArrayList<>();
-    for (String id : sorted) sales.add(offers.get(id));
-    for (Offer s : sales) {
-      if (s == null || b == null || !"sell".equals(s.side()) || !s.finished() || s.filled < 1 || !Objects.equals(s.account, b.account)
-        || s.itemId != b.itemId || lessJs(s.firstSeen, b.completedAt))
-        throw new JournalException("Choose later completed sales for the same account/item");
-    }
-    long filledSum = 0, firstSeen = Long.MAX_VALUE, completedAt = Long.MIN_VALUE;
-    for (Offer s : sales) {
-      filledSum = Js.add(filledSum, s.filled);
-      firstSeen = Math.min(firstSeen, s.firstSeen);
-      completedAt = Math.max(completedAt, s.completedAt);
-    }
-    Offer s0 = sales.get(0);
-    if (!"buy".equals(b.side()) || !"sell".equals(s0.side()) || !b.finished() || !Offer.finished(s0.state, s0.total, filledSum)
-      || !Objects.equals(b.account, s0.account) || b.itemId != s0.itemId || b.filled < 1 || b.filled != filledSum
-      || lessJs(firstSeen, b.completedAt) || b.spent < 1)
-      throw new JournalException(b.filled != filledSum
-        ? "The selected sales total " + Js.groupedUs(filledSum) + " items but the purchase was " + Js.groupedUs(b.filled)
-          + ". Select every sale of this purchase, or, if the rest was used or sold outside EVI, close it under \"Still held\" instead -- the part you sold still counts."
-        : "Select a completed buy and later completed sales of the same item on the same account");
-    for (ManualFlip f : flips) {
-      if (f.isReopened()) continue;
-      boolean overlap = Objects.equals(f.buyId, buyId);
-      for (String x : f.sellIdsOrSingle()) overlap |= sorted.contains(x);
-      if (overlap) throw new JournalException("An offer is already matched");
-    }
-    boolean automatic = !a.has("netProceeds");
-    double netProceeds;
-    if (automatic) {
-      long net = 0;
-      for (Offer s : sales) {
-        Tax.Proceeds pr = Tax.saleProceeds(s);
-        if (pr == null || !pr.exact) throw new JournalException("Execution prices are mixed or historical; review actual net proceeds");
-        net = Js.add(net, pr.net);
-      }
-      netProceeds = net;
-    } else {
-      Double given = Js.number(a.get("netProceeds"));
-      netProceeds = given == null ? Double.NaN : given;
-    }
-    long maximum = 0;
-    for (Offer s : sales) maximum = Js.add(maximum, s.spent);
-    if (!Js.isSafeInteger(maximum)) throw new JournalException("The selected sales have invalid GP counters.");
-    if (!(Js.isSafeInteger(netProceeds) && netProceeds >= 1))
-      throw new JournalException("Net proceeds must be a whole GP amount greater than zero. Leave it blank for automatic tax calculation.");
-    long net = (long) netProceeds;
-    if (net > maximum)
-      throw new JournalException("Net proceeds of " + Js.groupedUs(net) + " GP is more than the GE reported for the selected sale(s): "
-        + Js.groupedUs(maximum) + " GP before tax. Enter what you received after tax for exactly these sales (not the profit, and not including other sales).");
-    ManualFlip flip = new ManualFlip(newId.get(), buyId, sorted.size() == 1 ? sorted.get(0) : null, Collections.unmodifiableList(sorted),
-      b.account, b.itemId, b.name, b.filled, b.spent, net, Js.subtract(net, b.spent), b.firstSeen, completedAt,
-      (double) (completedAt - b.firstSeen) / 3600000, now, "runelite-reviewed", automatic ? "calculated-tax" : "user-reviewed");
-    append(new JournalRecord.FlipRecord(flip));
-    return flip;
-  }
-
-  // a < b as JS compares a number with a value that may be null (null is 0 there).
-  private static boolean lessJs(Long a, Long b) {
-    return (a == null ? 0 : a) < (b == null ? 0 : b);
-  }
-
-  // Array.prototype.sort's default comparator for strings (a null sorts as the string "null", as JS does).
-  private static int jsDefaultCompare(String a, String b) {
-    return String.valueOf(a).compareTo(String.valueOf(b));
-  }
-
-  public void setRemoved(JsonObject a) {
-    String id = Js.string(a.get("id"));
-    ManualFlip f = findFlip(id);
-    if (!Js.isBoolean(a.get("removed")) || f == null) throw new JournalException("Unknown flip");
-    if (f.isReopened()) throw new JournalException("This version was reopened for correction. Save a new reviewed match instead.");
-    append(new JournalRecord.FlipMark(a.get("removed").getAsBoolean() ? JournalRecord.FlipMark.REMOVED : JournalRecord.FlipMark.RESTORED, id));
-  }
-
-  public void reopen(JsonObject a) {
-    String id = Js.string(a.get("id"));
-    ManualFlip f = findFlip(id);
-    if (f == null) throw new JournalException("Unknown flip");
-    if (!f.isReopened()) append(new JournalRecord.FlipMark(JournalRecord.FlipMark.REOPENED, id));
-  }
-
-  private ManualFlip findFlip(String id) {
+  ManualFlip findFlip(String id) {
     for (ManualFlip f : flips) if (Objects.equals(f.id, id)) return f;
     return null;
   }

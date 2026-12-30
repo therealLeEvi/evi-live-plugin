@@ -1,14 +1,10 @@
 package com.evi.live.market;
 
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
+import lombok.*;
+import com.google.gson.stream.*;
 import java.io.IOException;
 import java.io.StringReader;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * The Wiki's {@code /mapping}: every tradeable item's id, name, Grand Exchange buy limit and members flag.
@@ -29,6 +25,7 @@ import java.util.Map;
  * (JavaScript would carry 2.5 through), and an id beyond 2^31-1 is skipped.
  */
 public final class ItemCatalog {
+  @RequiredArgsConstructor
   public static final class Item {
     public final int id;
     public final String name;
@@ -36,21 +33,11 @@ public final class ItemCatalog {
     private final Long limit;
     private final boolean members;
 
-    Item(int id, String name, Long limit, boolean members) {
-      this.id = id;
-      this.name = name;
-      this.limit = limit;
-      this.members = members;
-    }
 
     /** The buy limit when known (above zero), else null: unknown constrains nothing. */
-    public Long limit() {
-      return limit != null && limit > 0 ? limit : null;
-    }
+    public Long limit() { return limit != null && limit > 0 ? limit : null; }
 
-    public boolean members() {
-      return members;
-    }
+    boolean members() { return members; }
   }
 
   private final List<Item> items;
@@ -64,14 +51,10 @@ public final class ItemCatalog {
   }
 
   /** The entries in the mapping's own order. */
-  public List<Item> items() {
-    return items;
-  }
+  public List<Item> items() { return items; }
 
   /** The item, or null when the mapping has no entry for it. */
-  public Item get(int itemId) {
-    return byId.get(itemId);
-  }
+  public Item get(int itemId) { return byId.get(itemId); }
 
   /** limitFor's first rule: the item's buy limit when known, null when unknown or the item is not listed. */
   public Long limitFor(int itemId) {
@@ -85,12 +68,10 @@ public final class ItemCatalog {
     return i != null && i.members;
   }
 
-  public int size() {
-    return byId.size();
-  }
+  public int size() { return byId.size(); }
 
   public static ItemCatalog parse(String body) throws IOException {
-    JsonReader r = new JsonReader(new StringReader(body));
+    var r = new JsonReader(new StringReader(body));
     List<Item> items = new ArrayList<>();
     r.beginArray();
     while (r.hasNext()) {

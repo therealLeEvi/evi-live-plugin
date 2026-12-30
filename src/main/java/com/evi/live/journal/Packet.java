@@ -1,13 +1,8 @@
 package com.evi.live.journal;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import lombok.*;
+import com.google.gson.*;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -26,15 +21,13 @@ import java.util.regex.Pattern;
  * max-cash-spent-overflow record the accepted packets.
  */
 public final class Packet {
-  public final int version;
-  public final String session;
-  public final String account;
-  public final long seq;
-  public final long ts;
+  final int version;
+  public final String session, account;
+  public final long seq, ts;
   public final boolean loggedIn;
   public final List<SlotOffer> offers;
 
-  public Packet(int version, String session, String account, long seq, long ts, boolean loggedIn, List<SlotOffer> offers) {
+  Packet(int version, String session, String account, long seq, long ts, boolean loggedIn, List<SlotOffer> offers) {
     this.version = version;
     this.session = session;
     this.account = account;
@@ -45,55 +38,32 @@ public final class Packet {
   }
 
   /** One slot of a packet, exactly the eleven fields validatePacket keeps. */
-  public static final class SlotOffer {
-    public final int slot;
-    public final String state;
-    public final String offerId;
+  @RequiredArgsConstructor
+  static final class SlotOffer {
+    final int slot;
+    public final String state, offerId;
     public final int itemId;
     public final String name;
-    public final long price;
-    public final long total;
-    public final long filled;
-    public final long spent;
+    public final long price, total, filled, spent;
     public final boolean knownStart;
     /** -1 for "no reading" from a validated packet; null only in a journal line written before the field existed. */
-    public final Integer ticksToFill;
+    final Integer ticksToFill;
 
-    public SlotOffer(int slot, String state, String offerId, int itemId, String name, long price, long total, long filled,
-                     long spent, boolean knownStart, Integer ticksToFill) {
-      this.slot = slot;
-      this.state = state;
-      this.offerId = offerId;
-      this.itemId = itemId;
-      this.name = name;
-      this.price = price;
-      this.total = total;
-      this.filled = filled;
-      this.spent = spent;
-      this.knownStart = knownStart;
-      this.ticksToFill = ticksToFill;
-    }
 
-    public boolean empty() {
-      return "EMPTY".equals(state);
-    }
+    boolean empty() { return "EMPTY".equals(state); }
   }
 
-  public static final Set<String> STATES = Set.of("EMPTY", "BUYING", "SELLING", "BOUGHT", "SOLD", "CANCELLED_BUY", "CANCELLED_SELL");
+  static final Set<String> STATES = Set.of("EMPTY", "BUYING", "SELLING", "BOUGHT", "SOLD", "CANCELLED_BUY", "CANCELLED_SELL");
   private static final Pattern ID = Pattern.compile("[a-zA-Z0-9-]{1,80}");
 
   /** store.mjs id(): a string of 1-80 letters, digits or hyphens. */
-  public static boolean id(JsonElement e) {
-    return Js.isString(e) && ID.matcher(e.getAsString()).matches();
-  }
+  public static boolean id(JsonElement e) { return Js.isString(e) && ID.matcher(e.getAsString()).matches(); }
 
   /** store.mjs id() for a value already known to be a string (or null). */
-  public static boolean id(String s) {
-    return s != null && ID.matcher(s).matches();
-  }
+  public static boolean id(String s) { return s != null && ID.matcher(s).matches(); }
 
   /** store.mjs validatePacket: the same checks, in the same order, with the same messages. */
-  public static Packet validate(JsonElement input) {
+  static Packet validate(JsonElement input) {
     if (input == null || !input.isJsonObject()) throw new JournalException("Invalid packet");
     JsonObject p = input.getAsJsonObject();
     Double version = Js.number(p.get("version"));

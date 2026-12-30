@@ -85,18 +85,14 @@ public final class EviLiveJournalWiringTest {
   }
 
   public static void main(String[] args) throws Exception {
-    // 1. The import is OFF for every player who has not chosen otherwise.
-    EviLiveConfig defaults = new EviLiveConfig() { };
-    check(!defaults.importBridgeHistory(), "the old-history import must default to OFF");
-
     List<String> threadNames = Collections.synchronizedList(new ArrayList<>());
     Field seam = PluginJournal.class.getDeclaredField("ioThreadSeam");
     seam.setAccessible(true);
     seam.set(null, (Consumer<String>) threadNames::add);
     Filepath root = TestFiles.tempDir("evi-wiring-test");
     try {
-      // A bridge journal for this very account sits in the import folder: if the import ran without the
-      // setting, its line would appear in the plugin's journal.
+      // An old companion app's journal for this very account sits in the import folder. Nothing reads it any more: its line
+      // must not appear in the plugin's journal.
       List<String> bridgeLines = new ArrayList<>();
       Store bridge = new Store(r -> bridgeLines.add(JournalCodec.encodeLine(r)));
       JsonObject other = new JsonObject();
@@ -111,7 +107,7 @@ public final class EviLiveJournalWiringTest {
       check(bridgeLines.size() == 1, "setup: the bridge line was not produced");
       Filepath imp = root.joinSegment(PluginJournal.IMPORT_DIR);
       imp.createDirectories();
-      imp.joinSegment(PluginJournal.IMPORT_FILE).write((bridgeLines.get(0) + "\n").getBytes(StandardCharsets.UTF_8));
+      imp.joinSegment("events.jsonl").write((bridgeLines.get(0) + "\n").getBytes(StandardCharsets.UTF_8));
 
       // 2. startJournal() with the player's default settings, then a packet from the "client thread".
       EviLivePlugin p = new EviLivePlugin();
@@ -154,7 +150,7 @@ public final class EviLiveJournalWiringTest {
       check(j.awaitIdle(30000), "journal did not drain");
       Filepath file = root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("events-" + ACCOUNT + ".jsonl");
       List<String> written = lines(file);
-      check(written.size() == 1, "expected exactly the plugin's own packet in its journal (import OFF), found " + written.size() + " lines");
+      check(written.size() == 1, "expected exactly the plugin's own packet in its journal, found " + written.size() + " lines");
       JsonObject rec = new JsonParser().parse(written.get(0)).getAsJsonObject();
       check("packet".equals(rec.get("type").getAsString()), "the journal line is not a packet record");
       JsonObject packet = rec.getAsJsonObject("packet");
@@ -163,15 +159,15 @@ public final class EviLiveJournalWiringTest {
         && packet.getAsJsonArray("offers").size() == 8 && packet.getAsJsonArray("offers").get(2).getAsJsonObject().get("itemId").getAsInt() == 4151,
         "the journal's packet is not the one the plugin built from its slots: " + packet);
       check(packet.getAsJsonArray("offers").equals(built.getAsJsonObject().getAsJsonArray("offers")), "the journal holds the slots exactly as the plugin serialised them");
-      check(!root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("import-done-" + ACCOUNT + ".json").exists(), "an import ran with the setting OFF");
-      check(!root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("imported-" + ACCOUNT + ".jsonl").exists(), "an imported file was written with the setting OFF");
+      check(!root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("import-done-" + ACCOUNT + ".json").exists(), "an old journal in the import folder was imported");
+      check(!root.joinSegment(PluginJournal.JOURNAL_DIR).joinSegment("imported-" + ACCOUNT + ".jsonl").exists(), "an imported file was written");
 
       // 3. (4.0.0) There is no comparison with a companion app any more: nothing writes a comparison log.
       set(p, "running", true);
       set(p, "lifecycle", 1L);
       set(p, "suggestionCache", new SuggestionCache());
       set(p, "openItemPriceCache", new OpenItemPriceCache());
-      set(p, "panel", new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
+      set(p, "panel", new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
       check(!root.joinSegment("journal-compare.jsonl").exists(), "no comparison log is ever written");
       javax.swing.SwingUtilities.invokeAndWait(() -> { }); // let the panel's EDT writes settle
 

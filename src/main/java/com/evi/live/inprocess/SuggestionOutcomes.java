@@ -1,19 +1,9 @@
 package com.evi.live.inprocess;
 
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.ManualFlip;
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.StoreState;
-import com.evi.live.journal.TradeLogExport;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import lombok.*;
+import com.evi.live.journal.*;
+import com.google.gson.*;
+import java.util.*;
 import java.util.function.Predicate;
 
 /**
@@ -38,8 +28,8 @@ public final class SuggestionOutcomes {
   private SuggestionOutcomes() {}
 
   public static final long TAKEN_WINDOW_MS = 2L * 3600 * 1000;
-  public static final long ACCEPTED_WINDOW_MS = 12L * 3600 * 1000;
-  public static final int MATCH_MIN_QUANTITY = 11;
+  static final long ACCEPTED_WINDOW_MS = 12L * 3600 * 1000;
+  static final int MATCH_MIN_QUANTITY = 11;
 
   /** One joined row: the log entry, and what happened. */
   public static final class Row {
@@ -50,9 +40,7 @@ public final class SuggestionOutcomes {
     /** Only on a row with no offer: true when it was observed (taken, never placed). */
     public final Boolean noOfferFound;
     public final String offerId;
-    public final Long actualPrice;
-    public final Long actualQuantity;
-    public final Long filled;
+    public final Long actualPrice, actualQuantity, filled;
     public final Boolean filledFully;
     public final Double minutesToComplete;
     public final Boolean stillOpen;
@@ -78,18 +66,12 @@ public final class SuggestionOutcomes {
   }
 
   /** A flip as the join reads it: {@code [...state.flips, ...state.autoFlips]}. */
+  @RequiredArgsConstructor
   public static final class Flip {
     final String buyId;
     final long profit;
-    final Long firstBuy;
-    final Long lastSell;
+    final Long firstBuy, lastSell;
 
-    public Flip(String buyId, long profit, Long firstBuy, Long lastSell) {
-      this.buyId = buyId;
-      this.profit = profit;
-      this.firstBuy = firstBuy;
-      this.lastSell = lastSell;
-    }
 
     public static List<Flip> of(Collection<ManualFlip> flips, Collection<FifoMatcher.AutoFlip> autoFlips) {
       List<Flip> out = new ArrayList<>();
@@ -99,9 +81,7 @@ public final class SuggestionOutcomes {
     }
   }
 
-  private static boolean isBuy(Offer o) {
-    return "BUYING".equals(o.state) || "BOUGHT".equals(o.state) || "CANCELLED_BUY".equals(o.state);
-  }
+  private static boolean isBuy(Offer o) { return "BUYING".equals(o.state) || "BOUGHT".equals(o.state) || "CANCELLED_BUY".equals(o.state); }
 
   /** A finite JSON number, else null (JS Number.isFinite on whatever the log line holds). */
   static Double finite(JsonElement e) {
@@ -114,13 +94,27 @@ public final class SuggestionOutcomes {
     return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : null;
   }
 
+  /**
+   * The price the suggestion named for its side. A buy shown with a patient bid named two, the quote and the bid: an offer
+   * placed at the bid is answered with the bid, any other with the quote. Null when the record holds no number.
+   */
+  public static Double suggestedPrice(JsonObject s, Long actualPrice) {
+    boolean buy = "buy".equals(string(s.get("action")));
+    Double bid = buy ? finite(s.get("patientBid")) : null;
+    if (bid != null && actualPrice != null && actualPrice.doubleValue() == bid) return bid;
+    return finite(buy ? s.get("buyPrice") : s.get("sellPrice"));
+  }
+
   /** suggestionOutcomes.mjs fingerprinted: the suggested price to the gp AND the quantity to the unit, the quantity at least 11. */
   static boolean fingerprinted(JsonObject s, Offer offer) {
     Double wanted = finite("buy".equals(string(s.get("action"))) ? s.get("buyPrice") : s.get("sellPrice"));
     Double quantity = finite(s.get("quantity"));
     if (wanted == null || quantity == null) return false;
     if (quantity < MATCH_MIN_QUANTITY) return false;
-    return offer.price == wanted && offer.total == quantity;
+    // A buy shown with a patient bid has two prices the player may have used: the quote, or the bid beside it.
+    Double bid = "buy".equals(string(s.get("action"))) ? finite(s.get("patientBid")) : null;
+    boolean atBid = bid != null && offer.price == bid;
+    return (offer.price == wanted || atBid) && offer.total == quantity;
   }
 
   /**
@@ -166,14 +160,14 @@ public final class SuggestionOutcomes {
   /**
    * The trade-log export's links (voluntary sharing, 9 Oct 2026): every offer this join claimed, by offer id, with its attribution
    * and the suggested price for the suggestion's side -- the same price {@link #fingerprinted} compares (buyPrice for a buy,
-   * sellPrice otherwise), empty when the record holds no whole number. A row with no offer links nothing. Only the price and the
+   * sellPrice otherwise; the patient bid when the offer was placed at it), empty when the record holds no whole number. A row with no offer links nothing. Only the price and the
    * attribution leave the record: never its id, account, quantity or anything else.
    */
   public static Map<String, TradeLogExport.Link> offerLinks(List<Row> rows) {
     Map<String, TradeLogExport.Link> out = new HashMap<>();
     for (Row r : rows) {
       if (r.offerId == null || r.attribution == null) continue;
-      Double p = finite("buy".equals(string(r.suggestion.get("action"))) ? r.suggestion.get("buyPrice") : r.suggestion.get("sellPrice"));
+      Double p = suggestedPrice(r.suggestion, r.actualPrice);
       Long price = p == null || p != Math.floor(p) || Math.abs(p) > 9.007199254740991E15 ? null : (long) (double) p;
       out.put(r.offerId, new TradeLogExport.Link(r.attribution, price));
     }

@@ -6,6 +6,7 @@ import com.evi.live.inprocess.InProcessEngine;
 import com.evi.live.journal.PluginJournal;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.ItemCatalog;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import com.google.gson.JsonArray;
@@ -72,7 +73,7 @@ public final class InProcessEngineTest {
   // ------------------------------------------------------------------------------------------- 1. pure
 
   static EngineFeed.Market market(int stored, int window, int unavailable, boolean catchingUp, int readings) {
-    return new EngineFeed.Market(null, 0, null, null, null, null, Long.MIN_VALUE, stored, window, 0, 0, 0, unavailable, catchingUp, readings);
+    return new EngineFeed.Market(null, 0, null, null, null, null, null, null, Long.MIN_VALUE, stored, window, 0, 0, 0, unavailable, catchingUp, readings);
   }
 
   static void pure() throws IOException {
@@ -238,7 +239,7 @@ public final class InProcessEngineTest {
       JsonObject boot = t.getAsJsonObject("input").getAsJsonObject("boot");
       JsonElement prefs = boot.get("preferences");
       if (prefs != null && !prefs.isJsonNull()) root.joinSegment(InProcessEngine.PREFERENCES).write(prefs.toString().getBytes(StandardCharsets.UTF_8));
-      PluginJournal journal = new PluginJournal(root, clock::get, EngineRig.PARSER, () -> false, logged::add);
+      PluginJournal journal = new PluginJournal(root, clock::get, EngineRig.PARSER, logged::add);
       journal.start();
       List<HourBucket> archive = null;
       JsonElement a = boot.get("archive1h");
@@ -254,7 +255,7 @@ public final class InProcessEngineTest {
         journalThreads.add(Thread.currentThread().getName());
         return real.view(now);
       }, withHistory(tm, complete || staleRun ? InProcessEngine.BASIS_HOURS : InProcessEngine.BASIS_HOURS - 1), EngineRig.PARSER, logged::add, () -> false, since::get,
-        withSeries ? com.evi.live.engine.RecordedSeries.of(id -> tm.body(API + "timeseries?id=" + id + "&timestep=1h")) : null);
+        withSeries ? com.evi.live.engine.RecordedSeries.of(id -> tm.body(API + "timeseries?id=" + id + "&timestep=1h")) : null, account -> java.util.Collections.emptyList(), null);
       try {
         for (JsonElement se : t.getAsJsonArray("steps")) {
           JsonObject s = se.getAsJsonObject();
@@ -348,8 +349,7 @@ public final class InProcessEngineTest {
   static final String MAPPING = "[{\"id\":554,\"name\":\"Fire rune\",\"members\":false,\"limit\":25000}]";
 
   static EngineFeed.MarketSource tiny(int readings) throws Exception {
-    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), 1_000, null, ItemCatalog.parse(MAPPING), null, null, Long.MIN_VALUE, readings,
-      InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, false, readings);
+    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), 1_000, null, ItemCatalog.parse(MAPPING), null, null, null, null, Long.MIN_VALUE, readings, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, false, readings);
     return new EngineFeed.MarketSource() {
       @Override public EngineFeed.Market market(long nowMs) {
         return m;
@@ -367,7 +367,7 @@ public final class InProcessEngineTest {
       // the hand-over returns at once while the engine waits on a journal that has not answered; a newer query replaces a waiting one
       CompletableFuture<PluginJournal.EngineView> held = new CompletableFuture<>();
       List<String> logged = Collections.synchronizedList(new ArrayList<>());
-      InProcessEngine e = new InProcessEngine(root, now -> held, tiny(0), EngineRig.PARSER, logged::add, () -> false, () -> null);
+      InProcessEngine e = new InProcessEngine(root, now -> held, tiny(0), EngineRig.PARSER, logged::add, () -> false, () -> null, null, account -> java.util.Collections.emptyList(), null);
       long t0 = System.nanoTime();
       CompletableFuture<InProcessEngine.Answer> first = e.request("account=a", 1);
       CompletableFuture<InProcessEngine.Answer> second = e.request("account=a&x=2", 2);
@@ -389,7 +389,7 @@ public final class InProcessEngineTest {
 
       // the client thread and the EDT are refused: no decide, a plain sentence
       InProcessEngine refusing = new InProcessEngine(root, now -> held, tiny(InProcessEngine.BASIS_HOURS), EngineRig.PARSER, logged::add, () -> true,
-        () -> null);
+        () -> null, null, account -> java.util.Collections.emptyList(), null);
       InProcessEngine.Answer r = refusing.request("account=a", 5).get(10, TimeUnit.SECONDS);
       check(r != null && r.body == null && refusing.decisions() == 0, "work on the client thread / EDT must be refused");
       check(logged.stream().anyMatch(l -> l.contains("not " + InProcessEngine.THREAD_NAME)), "the refusal is logged: " + logged);
@@ -398,13 +398,13 @@ public final class InProcessEngineTest {
       // no price data yet: no decide, the reason said plainly
       InProcessEngine noPrices = new InProcessEngine(root, now -> held, new EngineFeed.MarketSource() {
         @Override public EngineFeed.Market market(long nowMs) {
-          return new EngineFeed.Market(null, 0, null, null, null, null, Long.MIN_VALUE, 3, InProcessEngine.BASIS_HOURS + 1, 0, 0, 0, 0, true, 0);
+          return new EngineFeed.Market(null, 0, null, null, null, null, null, null, Long.MIN_VALUE, 3, InProcessEngine.BASIS_HOURS + 1, 0, 0, 0, 0, true, 0);
         }
 
         @Override public CompletableFuture<List<HourBucket>> hoursFrom(long fromTs) {
           return CompletableFuture.completedFuture(new ArrayList<>());
         }
-      }, EngineRig.PARSER, logged::add, () -> false, () -> null);
+      }, EngineRig.PARSER, logged::add, () -> false, () -> null, null, account -> java.util.Collections.emptyList(), null);
       InProcessEngine.Answer np = noPrices.request("account=a", 6).get(10, TimeUnit.SECONDS);
       check(np != null && np.body == null && np.unavailable.startsWith("Loading the item list") && noPrices.decisions() == 0, "no item list yet: " + np.unavailable);
       noPrices.shutdown();

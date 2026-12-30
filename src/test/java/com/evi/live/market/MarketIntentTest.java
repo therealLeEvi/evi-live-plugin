@@ -281,7 +281,7 @@ public final class MarketIntentTest {
       check(String.format(UA, purposes[i]).equals(r.header("User-Agent")), "User-Agent was: " + r.header("User-Agent"));
       check("GET".equals(r.method()) && r.body() == null, "a GET with no body");
     }
-    check(WikiPriceClient.userAgent("x").startsWith("EVI-Live/4.0.1 (RuneLite plugin; x; +https://github.com/therealLeEvi/evi-live-plugin)"),
+    check(WikiPriceClient.userAgent("x").startsWith("EVI-Live/4.1.0 (RuneLite plugin; x; +https://github.com/therealLeEvi/evi-live-plugin)"),
       "the User-Agent names the plugin, its version and its public source page");
 
     // Never on the client thread, never on the EDT: refused BEFORE anything is sent.
@@ -416,11 +416,11 @@ public final class MarketIntentTest {
       check(snap.hoursStored == 25 && snap.hoursUnavailable == 0 && snap.windowHours == 25 && !snap.catchingUp && snap.newestStoredTs == newest, "archive status wrong");
       check(snap.robust.get(2).high == 101 && snap.robust.get(2).low == 97 && snap.robust.size() == 5, "robust prices: " + snap.robust);
       check(snap.typical.get(2) == 5 && snap.typical.get(6) == 9, "typical volumes (thinner side's median): " + snap.typical);
-      check(snap.robust.equals(MarketAggregates.robustPricesAt(s.archive().read(0, Long.MAX_VALUE), clock.get())),
+      check(snap.robust.equals(ListAggregates.robustPricesAt(s.archive().read(0, Long.MAX_VALUE), clock.get())),
         "the snapshot's robust prices must be the readers' answer over the stored hours");
       check(snap.catalog != null && snap.catalog.limitFor(561) == 18000L, "the item list");
       check(snap.latestHour(clock.get()) != null && snap.latestHour(clock.get()).ts == newest, "the latest hour is the newest closed one");
-      check(MarketAggregates.volumeReadingFor(snap.latestHour(clock.get()), 2) == 5L, "latest-hour reading for item 2");
+      check(ListAggregates.volumeReadingFor(snap.latestHour(clock.get()), 2) == 5L, "latest-hour reading for item 2");
       check(snap.latestHour(clock.get() + 3 * 3600_000L) == null, "an hour three hours old is no longer 'the latest hour'");
       check(names(s.archive().dir()).size() == 25, "25 hour files on disk: " + names(s.archive().dir()).size());
 
@@ -894,6 +894,39 @@ public final class MarketIntentTest {
       check(s.step() == PriceDataService.Work.HOUR && fake.seen.size() == 5 && fake.urls().get(4).endsWith("/1h?timestamp=" + (T0 / 1000 - 600)),
         "at that wake-up the 12:00 hour is fetched: " + fake.urls());
       s.shutdown();
+    } finally {
+      MarketTestSupport.deleteTree(root);
+    }
+    // E: a five-minute folder that cannot be read at start (it is the graph's alone) leaves the engine's readings built.
+    root = MarketTestSupport.tempRoot("evi-prices-fivefail");
+    try {
+      AtomicLong wall = new AtomicLong(T0), mono = new AtomicLong(3_000_000L);
+      FakeWiki fake = new FakeWiki(wikiAnswers());
+      PriceDataService first = new PriceDataService(root, new WikiPriceClient(fake.injected(), () -> false), wall::get, mono::get,
+        x -> { }, new PriceDataService.Settings(2500, 60_000, 2, false));
+      for (int i = 0; i < 4; i++) {
+        first.step();
+        wall.addAndGet(2500);
+        mono.addAndGet(2500);
+      }
+      check(first.snapshot().readingsBuiltAtMs > 0, "setup: the hours are stored and the readings built");
+      Filepath five = first.archive().dir().getParent().joinSegment(PriceDataService.FIVE_DIR);
+      first.shutdown();
+      five.createDirectories();
+      List<String> said = new CopyOnWriteArrayList<>();
+      HourlyArchive.listSeam = d -> {
+        if (d.equals(five)) throw new java.nio.file.AccessDeniedException(d.toString());
+      };
+      try {
+        PriceDataService again = new PriceDataService(root, new WikiPriceClient(fake.injected(), () -> false), wall::get, mono::get,
+          said::add, new PriceDataService.Settings(2500, 60_000, 2, false));
+        again.step();
+        check(said.stream().anyMatch(m -> m.contains("could not tidy the five-minute price folder")), "setup: the five-minute folder was refused: " + said);
+        check(again.snapshot().readingsBuiltAtMs > 0, "the engine's readings are built from the stored hours all the same");
+        again.shutdown();
+      } finally {
+        HourlyArchive.listSeam = null;
+      }
     } finally {
       MarketTestSupport.deleteTree(root);
     }

@@ -1,11 +1,8 @@
 package com.evi.live;
 
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import javax.inject.*;
 import net.runelite.api.Client;
-import net.runelite.api.widgets.JavaScriptCallback;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetType;
+import net.runelite.api.widgets.*;
 
 /**
  * Adds a clickable "EVI item: <icon> <name>" row inside the GE's own item-search results widget

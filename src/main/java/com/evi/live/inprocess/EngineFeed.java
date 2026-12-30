@@ -1,35 +1,15 @@
 package com.evi.live.inprocess;
 
-import com.evi.live.engine.AccountView;
-import com.evi.live.engine.Engine;
-import com.evi.live.engine.FillModelCache;
-import com.evi.live.engine.Forecasts;
-import com.evi.live.engine.SafetyChecks;
-import com.evi.live.engine.ThinMarket;
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.PluginJournal;
-import com.evi.live.journal.StoreState;
-import com.evi.live.market.HourBucket;
-import com.evi.live.market.ItemCatalog;
-import com.evi.live.market.LatestPrices;
-import com.evi.live.market.MarketAggregates;
-import com.evi.live.market.MarketSnapshot;
-import com.evi.live.market.PriceDataService;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.evi.live.engine.*;
+import com.evi.live.journal.*;
+import com.evi.live.market.*;
+import com.google.gson.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
-import java.util.function.Supplier;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
 import net.runelite.client.util.Filepath;
 
 /**
@@ -47,10 +27,10 @@ import net.runelite.client.util.Filepath;
  */
 public final class EngineFeed {
   /** archive.recentHourly keeps this many hours (priceArchive.mjs RECENT_HOURS); the sell-support window is cut from them. */
-  public static final int RECENT_HOURS = 26;
+  static final int RECENT_HOURS = 26;
   /** thinMarketIndex: two weeks of the archive, rebuilt at most every six hours (server.mjs). */
-  public static final long THIN_SPAN_S = 14L * 86400;
-  public static final long THIN_EVERY_MS = 6L * 3600_000;
+  static final long THIN_SPAN_S = 14L * 86400;
+  static final long THIN_EVERY_MS = 6L * 3600_000;
 
   // ------------------------------------------------------------------------------------------- the inputs
 
@@ -89,21 +69,6 @@ public final class EngineFeed {
     public final boolean catchingUp;
     /** {@link MarketSnapshot#readingsHoursStored}: the window's stored hours when the readings the engine ranks on were built. */
     public final int readingsHoursStored;
-
-    /** No hour given up, catching up while any hour is missing, and readings over every stored hour. */
-    public Market(LatestPrices latest, long latestFetchedAtMs, HourBucket latestHour, ItemCatalog catalog, Map<Integer, Long> typical,
-                  Map<Integer, MarketAggregates.RobustPrice> robust, long newestStoredTs, int hoursStored, int windowHours, int robustHours, int typicalHours,
-                  long archiveRevision) {
-      this(latest, latestFetchedAtMs, latestHour, catalog, typical, robust, newestStoredTs, hoursStored, windowHours, robustHours, typicalHours,
-        archiveRevision, 0, hoursStored < windowHours, hoursStored);
-    }
-
-    public Market(LatestPrices latest, long latestFetchedAtMs, HourBucket latestHour, ItemCatalog catalog, Map<Integer, Long> typical,
-                  Map<Integer, MarketAggregates.RobustPrice> robust, long newestStoredTs, int hoursStored, int windowHours, int robustHours, int typicalHours,
-                  long archiveRevision, int hoursUnavailable, boolean catchingUp, int readingsHoursStored) {
-      this(latest, latestFetchedAtMs, latestHour, catalog, typical, robust, null, null, newestStoredTs, hoursStored, windowHours, robustHours,
-        typicalHours, archiveRevision, hoursUnavailable, catchingUp, readingsHoursStored);
-    }
 
     /** The full constructor: every reading, the stretched-price and patient-price bases included. Test rigs that rebuild a Market must use this one. */
     public Market(LatestPrices latest, long latestFetchedAtMs, HourBucket latestHour, ItemCatalog catalog, Map<Integer, Long> typical,
@@ -167,8 +132,8 @@ public final class EngineFeed {
   // ------------------------------------------------------------------------------------------- pure
 
   /** The engine's market inputs from the price layer's: the crash watch is absent (no five-minute stream in the plugin yet). */
-  public static Engine.MarketData marketData(Market m, List<HourBucket> recentHours, ThinMarket.Index thin, Engine.FillModelSource fill) {
-    Engine.MarketData d = new Engine.MarketData();
+  static Engine.MarketData marketData(Market m, List<HourBucket> recentHours, ThinMarket.Index thin, Engine.FillModelSource fill) {
+    var d = new Engine.MarketData();
     d.latest = m.latest;
     d.latestHour = m.latestHour;
     d.catalog = m.catalog;
@@ -184,24 +149,13 @@ public final class EngineFeed {
   }
 
   /**
-   * One request decided from the plugin's own inputs: the query's account's view (which MUST be the account the query names --
-   * {@link AccountView#of} on {@code query.get("account")}), the journal's shared parts with the profit line's reset time, and no
-   * hooks but an optional per-item series (production passes none: the archive serves the sell-support reading; the parity
-   * tests pass the bridge's recorded series). No forecast, cushion or correlation (all off by default in the bridge).
-   */
-  public static Engine.Response decide(Engine.Query query, AccountView view, StoreState state, Collection<Offer> journalOffers, Engine.MarketData market,
-                                       Engine.Prefs prefs, Engine.SellSeries series, Long profitSince, long now) {
-    return decide(query, view, state, journalOffers, market, prefs, series, null, profitSince, now);
-  }
-
-  /**
    * As {@link #decide(Engine.Query, AccountView, StoreState, Collection, Engine.MarketData, Engine.Prefs, Engine.SellSeries, Long, long)}, with
    * the opt-in forecast hook ({@link #forecastHook}: the ~6 hours setting read from the plugin's archive; null: none). No
    * cushion or correlation.
    */
   public static Engine.Response decide(Engine.Query query, AccountView view, StoreState state, Collection<Offer> journalOffers, Engine.MarketData market,
                                        Engine.Prefs prefs, Engine.SellSeries series, Engine.ForecastHook forecast, Long profitSince, long now) {
-    Engine.Hooks hooks = new Engine.Hooks();
+    var hooks = new Engine.Hooks();
     hooks.sellSeries = series;
     hooks.forecast = forecast;
     return Engine.decide(query, view, Engine.SharedJournal.of(state, profitSince), journalOffers, market, prefs, hooks, now);
@@ -211,13 +165,13 @@ public final class EngineFeed {
    * A preferences file (the shape of the bridge's data/preferences.json), else the bridge's defaults. {@code source[0]} says
    * which, naming the file as {@code label}: the file, "defaults (no label)", or "defaults (label unreadable: Why)".
    */
-  public static Engine.Prefs readPreferences(Filepath file, String label, Function<String, JsonElement> parser, String[] source) {
+  static Engine.Prefs readPreferences(Filepath file, String label, Function<String, JsonElement> parser, String[] source) {
     if (!file.isFile()) {
       source[0] = "defaults (no " + label + ")";
       return Engine.Prefs.DEFAULT;
     }
     try (InputStream in = file.openInputStream()) {
-      Engine.Prefs p = Engine.Prefs.fromJson(parser.apply(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
+      var p = Engine.Prefs.fromJson(parser.apply(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
       source[0] = label;
       return p;
     } catch (IOException | RuntimeException e) {
@@ -231,21 +185,21 @@ public final class EngineFeed {
    * companion app kept them in this very file's {@code blocked}). The engine reads the list only as a set of items never to BUY, so the union is
    * kept sorted; nothing else in the preferences changes. {@code extra} null or empty: {@code prefs} itself.
    */
-  public static Engine.Prefs withBlocked(Engine.Prefs prefs, java.util.Collection<Integer> extra) {
+  public static Engine.Prefs withBlocked(Engine.Prefs prefs, Collection<Integer> extra) {
     if (extra == null || extra.isEmpty()) return prefs;
-    java.util.TreeSet<Integer> all = new java.util.TreeSet<>(prefs.blocked);
+    TreeSet<Integer> all = new TreeSet<>(prefs.blocked);
     for (Integer id : extra) if (id != null && id > 0) all.add(id);
-    return new Engine.Prefs(prefs.focus, new java.util.ArrayList<>(all), prefs.spread, prefs.captureCap, prefs.gearHalfTax);
+    return new Engine.Prefs(prefs.focus, new ArrayList<>(all), prefs.spread, prefs.captureCap, prefs.gearHalfTax, prefs.biggerShare40);
   }
 
   /** Waits for a layer's answer on the CALLER's thread (a consumer's own), bounded. A null future: the layer is not running. */
-  public static <T> T await(CompletableFuture<T> f, long ms) throws InterruptedException, ExecutionException, TimeoutException {
+  static <T> T await(CompletableFuture<T> f, long ms) throws InterruptedException, ExecutionException, TimeoutException {
     if (f == null) throw new IllegalStateException("not running");
     return f.get(ms, TimeUnit.MILLISECONDS);
   }
 
   /** A failure's short name and message, for a log line. */
-  public static String why(Throwable e) {
+  static String why(Throwable e) {
     Throwable c = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
     return c.getClass().getSimpleName() + (c.getMessage() == null ? "" : ": " + c.getMessage());
   }
@@ -266,7 +220,7 @@ public final class EngineFeed {
   /** The Wiki's per-item hourly series holds 365 points: the forecast reads the archive over the same span (it keeps 337). */
   public static final long FORECAST_SPAN_S = 364L * 3600;
   /** The hourly fill model over the archive (the bridge's playerFillModel cache). */
-  public final FillModelCache fill;
+  final FillModelCache fill;
 
   /** @param archiveWaitMs how long one archive read may take before it counts as failed */
   public EngineFeed(MarketSource market, long archiveWaitMs) {
@@ -288,7 +242,7 @@ public final class EngineFeed {
    * gap are missing from it, and kept for six hours it read "N of the last 330 hours" all morning after a night away
    * (10 Oct). The bridge never meets this, its archive being filled around the clock. A failed read is noted in {@code notes}.
    */
-  public void refresh(Market m, long at, JsonObject notes) {
+  void refresh(Market m, long at, JsonObject notes) {
     long nowS = Math.floorDiv(at, 1000L);
     if (recent == null || recentFor != m.archiveRevision) {
       try {
@@ -312,14 +266,10 @@ public final class EngineFeed {
   }
 
   /** The last 26 hours as last read (null: none read, or the read failed). */
-  public List<HourBucket> recent() {
-    return recent;
-  }
+  List<HourBucket> recent() { return recent; }
 
   /** The thin index as last built (null: too little archive, or the read failed). */
-  public ThinMarket.Index thin() {
-    return thin;
-  }
+  public ThinMarket.Index thin() { return thin; }
 
   /**
    * THE OPT-IN FORECAST from the plugin's own hourly archive (8 Oct 2026, approved): the ~6 hours setting only -- the one the
@@ -333,7 +283,7 @@ public final class EngineFeed {
   public Engine.ForecastHook forecastHook(Market m, long newestTs, JsonObject notes) {
     return (itemId, horizon) -> {
       if (!Forecasts.SIX_HOURS.equals(horizon)) return null;
-      Forecasts.Index idx = forecastIndex(m, newestTs, notes);
+      var idx = forecastIndex(m, newestTs, notes);
       return idx == null ? null : Forecasts.forHook(Forecasts.forecastFromSeries(idx.series(itemId), horizon), horizon);
     };
   }
@@ -353,7 +303,5 @@ public final class EngineFeed {
   }
 
   /** The engine's market inputs: {@code m} with this consumer's archive readings and fill model. */
-  public Engine.MarketData marketData(Market m) {
-    return marketData(m, recent, thin, fill);
-  }
+  Engine.MarketData marketData(Market m) { return marketData(m, recent, thin, fill); }
 }

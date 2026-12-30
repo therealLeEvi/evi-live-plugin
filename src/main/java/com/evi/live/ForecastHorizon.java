@@ -16,12 +16,8 @@ public enum ForecastHorizon {
   OFF, SIX_HOUR;
 
   /** RuneLite's config UI renders enum dropdowns using toString(), so this is the visible label. */
-  @Override public String toString() {
-    return this == SIX_HOUR ? "~6 hours" : "Off";
-  }
+  @Override public String toString() { return this == SIX_HOUR ? "~6 hours" : "Off"; }
 
   /** The exact ?forecast= value the engine expects, or null for OFF (meaning: omit the parameter). */
-  String param() {
-    return this == SIX_HOUR ? "6h" : null;
-  }
+  String param() { return this == SIX_HOUR ? "6h" : null; }
 }

@@ -14,13 +14,13 @@ public final class CharacterNames {
   private CharacterNames() {}
 
   /** The name as compared: RuneLite's Jagex form, lower case. Null or blank: null (matches nothing). */
-  public static String key(String name) {
+  static String key(String name) {
     if (name == null) return null;
     String k = Text.toJagexName(name).toLowerCase(Locale.ROOT);
     return k.isEmpty() ? null : k;
   }
 
-  public static boolean same(String a, String b) {
+  static boolean same(String a, String b) {
     String x = key(a), y = key(b);
     return x != null && x.equals(y);
   }

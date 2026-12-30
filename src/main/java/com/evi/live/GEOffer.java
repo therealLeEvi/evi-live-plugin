@@ -1,7 +1,7 @@
 package com.evi.live;
 
-import javax.inject.Inject;
-import javax.inject.Singleton;
+import java.util.List;
+import javax.inject.*;
 import net.runelite.api.Client;
 import net.runelite.api.widgets.Widget;
 
@@ -140,9 +140,7 @@ class GEOffer {
 
   /** Is the chatbox accepting input at all? Zero means none is open; every other value is some
    *  kind of input, and WHICH kind is deliberately not asked -- see isPromptOpen. */
-  private boolean anyChatboxInputActive() {
-    return client.getVarcIntValue(GeIds.CHATBOX_INPUT_TYPE) != 0;
-  }
+  private boolean anyChatboxInputActive() { return client.getVarcIntValue(GeIds.CHATBOX_INPUT_TYPE) != 0; }
 
   /**
    * Which field (if any) the given suggestion is eligible to be shown/filled for right now: the
@@ -180,15 +178,13 @@ class GEOffer {
    * either had no reviewed history, or simply wasn't the single top-ranked pick right now, showed
    * no hint and filled nothing at all, even though a live GE price for it was readily available.
    */
-  Suggestion resolveOpenSuggestion(Suggestion ranked, Suggestion openItemPrice) {
-    return resolveOpenSuggestion(ranked, null, openItemPrice);
-  }
+  Suggestion resolveOpenSuggestion(Suggestion ranked, Suggestion openItemPrice) { return resolveOpenSuggestion(ranked, null, openItemPrice); }
 
   /** As above, with the "Also worth buying" positions checked after the main pick and before the
    *  plain price (2 Nov 2026). Each extra is sized and priced by EVI exactly like the main pick, so its
    *  quantity is real; before this, opening one of them fell through to openItemPrice, which has no
    *  quantity, so the price filled and the quantity did not. */
-  Suggestion resolveOpenSuggestion(Suggestion ranked, java.util.List<Suggestion> extras, Suggestion openItemPrice) {
+  Suggestion resolveOpenSuggestion(Suggestion ranked, List<Suggestion> extras, Suggestion openItemPrice) {
     int id = currentItemId();
     if (ranked != null && ranked.itemId == id) return ranked;
     if (extras != null) for (Suggestion e : extras) if (e != null && e.itemId == id) return e;

@@ -1,13 +1,11 @@
 package com.evi.live.market;
 
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
+import lombok.*;
+import com.google.gson.stream.*;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
-import java.util.Arrays;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 
 /**
  * One hour of the OSRS Wiki's all-items price averages: the bridge's archive bucket
@@ -23,25 +21,15 @@ import java.util.TreeMap;
  * <p>A missing average stays missing ({@link #NONE}, written as JSON null), never filled in; a missing volume is 0,
  * exactly as compactBucket does ({@code ?? null} for prices, {@code ?? 0} for volumes).
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HourBucket {
   /** A price the Wiki did not report for that side of that hour (JSON null). */
   public static final long NONE = Long.MIN_VALUE;
 
   public final long ts;
   private final int[] ids;
-  private final long[] avgHigh;
-  private final long[] highVol;
-  private final long[] avgLow;
-  private final long[] lowVol;
+  private final long[] avgHigh, highVol, avgLow, lowVol;
 
-  private HourBucket(long ts, int[] ids, long[] avgHigh, long[] highVol, long[] avgLow, long[] lowVol) {
-    this.ts = ts;
-    this.ids = ids;
-    this.avgHigh = avgHigh;
-    this.highVol = highVol;
-    this.avgLow = avgLow;
-    this.lowVol = lowVol;
-  }
 
   /** A row as four numbers: avgHigh ({@link #NONE} when absent), highVolume, avgLow ({@link #NONE}), lowVolume. */
   static HourBucket of(long ts, Map<Integer, long[]> rows) {
@@ -49,7 +37,7 @@ public final class HourBucket {
     int n = sorted.size(), i = 0;
     int[] ids = new int[n];
     long[] ah = new long[n], hv = new long[n], al = new long[n], lv = new long[n];
-    for (Map.Entry<Integer, long[]> e : sorted.entrySet()) {
+    for (var e : sorted.entrySet()) {
       long[] r = e.getValue();
       ids[i] = e.getKey();
       ah[i] = r[0];
@@ -61,42 +49,28 @@ public final class HourBucket {
     return new HourBucket(ts, ids, ah, hv, al, lv);
   }
 
-  public int size() {
-    return ids.length;
-  }
+  public int size() { return ids.length; }
 
-  public int id(int i) {
-    return ids[i];
-  }
+  public int id(int i) { return ids[i]; }
 
-  public long avgHigh(int i) {
-    return avgHigh[i];
-  }
+  public long avgHigh(int i) { return avgHigh[i]; }
 
-  public long highVolume(int i) {
-    return highVol[i];
-  }
+  public long highVolume(int i) { return highVol[i]; }
 
-  public long avgLow(int i) {
-    return avgLow[i];
-  }
+  public long avgLow(int i) { return avgLow[i]; }
 
-  public long lowVolume(int i) {
-    return lowVol[i];
-  }
+  public long lowVolume(int i) { return lowVol[i]; }
 
   /** The row index of {@code itemId}, or a negative number when this hour has no row for it. */
-  public int indexOf(int itemId) {
-    return Arrays.binarySearch(ids, itemId);
-  }
+  public int indexOf(int itemId) { return Arrays.binarySearch(ids, itemId); }
 
   /**
    * The archive line, byte for byte what {@code JSON.stringify(compactBucket(json)) + '\n'} writes: {@code ts}
    * first, then {@code d} with its keys in ascending numeric order (JavaScript orders integer-like keys that way),
    * integers in plain decimal, a missing average as {@code null}.
    */
-  public String line() {
-    StringBuilder sb = new StringBuilder(32 + ids.length * 40);
+  String line() {
+    var sb = new StringBuilder(32 + ids.length * 40);
     sb.append("{\"ts\":").append(ts).append(",\"d\":{");
     for (int i = 0; i < ids.length; i++) {
       if (i > 0) sb.append(',');
@@ -107,14 +81,10 @@ public final class HourBucket {
     return sb.append("}}\n").toString();
   }
 
-  private static StringBuilder num(StringBuilder sb, long v) {
-    return v == NONE ? sb.append("null") : sb.append(v);
-  }
+  private static StringBuilder num(StringBuilder sb, long v) { return v == NONE ? sb.append("null") : sb.append(v); }
 
   /** Parses one archive line (see {@link #line}). Null when it is not a bucket with an integer {@code ts}. */
-  public static HourBucket parseLine(String line) throws IOException {
-    return parseLine(new StringReader(line));
-  }
+  public static HourBucket parseLine(String line) throws IOException { return parseLine(new StringReader(line)); }
 
   /**
    * Parses one archive line from {@code in}. Keys may come in any order; a row that is not an array of four is
@@ -125,7 +95,7 @@ public final class HourBucket {
     // Read straight into primitive arrays: hundreds of these are read per rebuild, inside the game client, so no boxed
     // ids and no per-row objects. The plugin writes ids in ascending order; anything else (a foreign file, a repeated
     // id) is put in order afterwards, the LAST of a repeated id winning as in JSON.parse.
-    JsonReader r = new JsonReader(in);
+    var r = new JsonReader(in);
     Long ts = null;
     int n = 0;
     int[] ids = new int[4096];
@@ -199,12 +169,10 @@ public final class HourBucket {
 
   @Override public boolean equals(Object o) {
     if (!(o instanceof HourBucket)) return false;
-    HourBucket b = (HourBucket) o;
+    var b = (HourBucket) o;
     return ts == b.ts && Arrays.equals(ids, b.ids) && Arrays.equals(avgHigh, b.avgHigh) && Arrays.equals(highVol, b.highVol)
       && Arrays.equals(avgLow, b.avgLow) && Arrays.equals(lowVol, b.lowVol);
   }
 
-  @Override public int hashCode() {
-    return Long.hashCode(ts) * 31 + Arrays.hashCode(ids);
-  }
+  @Override public int hashCode() { return Long.hashCode(ts) * 31 + Arrays.hashCode(ids); }
 }

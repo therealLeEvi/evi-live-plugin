@@ -9,6 +9,7 @@ import static com.evi.live.engine.EngineJson.num;
 import static com.evi.live.engine.EngineJson.str;
 
 import com.evi.live.market.ItemCatalog;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

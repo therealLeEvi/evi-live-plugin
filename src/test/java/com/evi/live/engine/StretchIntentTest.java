@@ -1,6 +1,7 @@
 package com.evi.live.engine;
 
 import com.evi.live.market.HourBucket;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import java.util.ArrayList;
@@ -63,7 +64,7 @@ public final class StretchIntentTest {
   }
 
   static void theBasisIsTheUpperMedianAndAPositiveMove() {
-    MarketAggregates.StretchBasis b = MarketAggregates.stretchBasis(series(1333, 15000, 336, 0.01, END), 336).get(1333);
+    MarketAggregates.StretchBasis b = ListAggregates.stretchBasis(series(1333, 15000, 336, 0.01, END), 336).get(1333);
     check(b != null, "a full two weeks gives a basis");
     check(Math.abs(b.level - 15000) <= 150, "level near 15,000: " + b.level);
     check(b.move > 0 && b.move < 0.03, "move " + b.move);
@@ -82,23 +83,23 @@ public final class StretchIntentTest {
       b.add(WikiJson.hour("{\"timestamp\":" + ts + ",\"data\":{\"1333\":{\"avgHighPrice\":" + Math.round(low * 1.1)
         + ",\"highPriceVolume\":100,\"avgLowPrice\":" + low + ",\"lowPriceVolume\":100}}}"));
     }
-    MarketAggregates.StretchBasis s = MarketAggregates.stretchBasis(b, 336).get(1333);
+    MarketAggregates.StretchBasis s = ListAggregates.stretchBasis(b, 336).get(1333);
     check(s != null && s.level == 15147, "the upper median of the lows (JS 15147): " + s);
     check(s.move == 0.0065587038250132165, "the upper median of the moves (JS 0.0065587038250132165): " + s.move);
   }
 
   static void theBasisFailsOpen() {
-    check(MarketAggregates.stretchBasis(Collections.emptyList(), 336).isEmpty(), "nothing: empty");
-    check(MarketAggregates.stretchBasis(null, 336).isEmpty(), "null: empty, never null");
-    check(!MarketAggregates.stretchBasis(series(1333, 15000, 47, 0.01, END), 336).containsKey(1333), "47 lows: none");
-    check(!MarketAggregates.stretchBasis(series(1333, 15000, 60, 0.01, END), 336).containsKey(1333), "36 pairs: none");
-    check(!MarketAggregates.stretchBasis(series(1333, 15000, 336, 0, END), 336).containsKey(1333), "a move of 0: none");
+    check(ListAggregates.stretchBasis(Collections.emptyList(), 336).isEmpty(), "nothing: empty");
+    check(ListAggregates.stretchBasis(null, 336).isEmpty(), "null: empty, never null");
+    check(!ListAggregates.stretchBasis(series(1333, 15000, 47, 0.01, END), 336).containsKey(1333), "47 lows: none");
+    check(!ListAggregates.stretchBasis(series(1333, 15000, 60, 0.01, END), 336).containsKey(1333), "36 pairs: none");
+    check(!ListAggregates.stretchBasis(series(1333, 15000, 336, 0, END), 336).containsKey(1333), "a move of 0: none");
   }
 
   static void theBasisReadsOnlyBehindTheNewestHour() {
     List<HourBucket> all = new ArrayList<>(series(1333, 50000, 200, 0.01, 1_000_000L * H));
     all.addAll(series(1333, 15000, 336, 0.01, END));
-    MarketAggregates.StretchBasis b = MarketAggregates.stretchBasis(all, 336).get(1333);
+    MarketAggregates.StretchBasis b = ListAggregates.stretchBasis(all, 336).get(1333);
     check(Math.abs(b.level - 15000) <= 150, "old prices must not reach the level: " + b.level);
   }
 

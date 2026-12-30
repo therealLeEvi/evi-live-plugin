@@ -1,10 +1,10 @@
 package com.evi.live;
 
+import lombok.*;
 import com.evi.live.activity.ActivityLog;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import java.util.List;
+import com.google.gson.*;
+import java.util.*;
+import java.util.function.LongSupplier;
 
 /**
  * Turns what the plugin already sees into activity log records (schema 1; see {@link ActivityLog}). It keeps the little state
@@ -14,6 +14,7 @@ import java.util.List;
  * <p>FACTS ONLY. A field that was not observed is left out, never guessed; how a thing was learned is itself a field
  * ({@code observed}, {@code link}). Everything that identifies or sizes the player sits under {@code p}.
  */
+@RequiredArgsConstructor
 final class ActivityEvents {
   /** A hotkey fill this recent, for the same item and side, is what links an offer to a suggestion as "hotkey". */
   static final long ASSIST_LINK_MS = 2 * 60 * 1000;
@@ -24,17 +25,13 @@ final class ActivityEvents {
   /** The suggestion on screen: its id, its change key and what it said (for linking an offer to it). */
   private String shownId, shownKey;
   private Suggestion shown;
-  private List<Suggestion> shownExtras = java.util.Collections.emptyList();
-  private String emptyState;
-  private String settingsShown;
+  private List<Suggestion> shownExtras = Collections.emptyList();
+  private String emptyState, settingsShown;
   private int assistItem = -1;
   private String assistAction, assistId;
   private long assistAt;
-  private final java.util.function.LongSupplier clock;
+  private final LongSupplier clock;
 
-  ActivityEvents(java.util.function.LongSupplier clock) {
-    this.clock = clock;
-  }
 
   synchronized void start(ActivityLog t) {
     sink = t;
@@ -58,7 +55,7 @@ final class ActivityEvents {
       shownId = shownKey = null;
       shown = null;
       emptyState = null;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("reason", reason);
       if (pluginVersion != null) o.addProperty("plugin", pluginVersion);
       if (members != null) o.addProperty("members", members);
@@ -66,7 +63,7 @@ final class ActivityEvents {
         o.add("settings", settings);
         settingsShown = settings.toString();
       }
-      JsonObject p = new JsonObject();
+      var p = new JsonObject();
       p.addProperty("account", account);
       o.add("p", p);
       put("session", o);
@@ -85,7 +82,7 @@ final class ActivityEvents {
     try {
       if (account == null) return;
       endShown("session-end");
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("reason", reason);
       put("session-end", o);
       account = null;
@@ -102,7 +99,7 @@ final class ActivityEvents {
       String s = now.toString();
       if (s.equals(settingsShown)) return;
       settingsShown = s;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.add("settings", now);
       put("settings", o);
     } catch (RuntimeException ignored) {
@@ -110,9 +107,7 @@ final class ActivityEvents {
     }
   }
 
-  static String key(Suggestion s) {
-    return s.itemId + "|" + s.action + "|" + s.quantity + "|" + s.buyPrice + "|" + s.sellPrice;
-  }
+  static String key(Suggestion s) { return s.itemId + "|" + s.action + "|" + s.quantity + "|" + s.buyPrice + "|" + s.sellPrice; }
 
   /**
    * What a poll left on screen. Writes a record only when the pick CHANGED (never once per poll): the old one ends
@@ -123,10 +118,10 @@ final class ActivityEvents {
     try {
       if (account == null || s == null) return;
       String k = key(s);
-      shownExtras = extras == null ? java.util.Collections.emptyList() : extras;
+      shownExtras = extras == null ? Collections.emptyList() : extras;
       if (k.equals(shownKey)) return;
       endShown("replaced");
-      shownExtras = extras == null ? java.util.Collections.emptyList() : extras; // endShown cleared them with the old pick
+      shownExtras = extras == null ? Collections.emptyList() : extras; // endShown cleared them with the old pick
       emptyState = null;
       shownId = sid + "-" + (++counter);
       shownKey = k;
@@ -135,20 +130,21 @@ final class ActivityEvents {
       o.addProperty("id", shownId);
       if (tick >= 0) o.addProperty("tick", tick);
       if (!shownExtras.isEmpty()) {
-        JsonArray a = new JsonArray();
+        var a = new JsonArray();
         for (Suggestion e : shownExtras) {
-          JsonObject x = new JsonObject();
+          var x = new JsonObject();
           x.addProperty("item", e.itemId);
           x.addProperty("qty", e.quantity);
           x.addProperty("buy", e.buyPrice);
           x.addProperty("sell", e.sellPrice);
+          if (e.hasPatientBid()) x.addProperty("bid", e.patientBid.price); // the bid its card leads with
           a.add(x);
         }
         o.add("extras", a);
       }
       if (mkt != null) o.add("mkt", mkt);
       if (cash >= 0) {
-        JsonObject p = new JsonObject();
+        var p = new JsonObject();
         p.addProperty("cash", cash);
         o.add("p", p);
       }
@@ -169,13 +165,13 @@ final class ActivityEvents {
 
   private void endShown(String why) {
     if (shownId == null) return;
-    JsonObject o = new JsonObject();
+    var o = new JsonObject();
     o.addProperty("id", shownId);
     o.addProperty("why", why);
     put("suggestion-end", o);
     shownId = shownKey = null;
     shown = null;
-    shownExtras = java.util.Collections.emptyList();
+    shownExtras = Collections.emptyList();
   }
 
   /** The no-suggestion state, by a short code; written only when it changes. */
@@ -184,7 +180,7 @@ final class ActivityEvents {
       if (account == null || state == null || state.equals(emptyState)) return;
       endShown("cleared");
       emptyState = state;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("state", state);
       put("empty", o);
     } catch (RuntimeException ignored) {
@@ -196,7 +192,7 @@ final class ActivityEvents {
   synchronized void action(String kind, Suggestion on) {
     try {
       if (account == null) return;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("kind", kind);
       if (on != null) {
         o.addProperty("item", on.itemId);
@@ -212,7 +208,7 @@ final class ActivityEvents {
   synchronized void action(String kind, int itemId) {
     try {
       if (account == null) return;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("kind", kind);
       o.addProperty("item", itemId);
       put("action", o);
@@ -225,7 +221,7 @@ final class ActivityEvents {
   synchronized void assist(Suggestion s, String field, long value) {
     try {
       if (account == null || s == null) return;
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.addProperty("field", field);
       o.addProperty("value", value);
       o.addProperty("item", s.itemId);
@@ -246,7 +242,9 @@ final class ActivityEvents {
     if (s == null || s.itemId != itemId || s.action == null || buy != "buy".equals(s.action)) return "none";
     if (assisted) return "hotkey";
     long want = buy ? s.buyPrice : s.sellPrice;
-    return want == price && s.quantity == total ? "exact" : "item";
+    // A buy shown with a patient bid has two suggested prices: the quote, and the bid beside it.
+    boolean atBid = buy && s.patientBid != null && s.patientBid.price == price;
+    return (want == price || atBid) && s.quantity == total ? "exact" : "item";
   }
 
   /**
@@ -263,7 +261,7 @@ final class ActivityEvents {
       if (!is) return;
       boolean buy = now.state.equals("BUYING") || now.state.equals("BOUGHT") || now.state.equals("CANCELLED_BUY");
       if (!same) {
-        JsonObject extra = new JsonObject();
+        var extra = new JsonObject();
         if (live) {
           Suggestion best = match(buy, now.itemId);
           boolean assisted = assistItem == now.itemId && assistAction != null && buy == "buy".equals(assistAction)

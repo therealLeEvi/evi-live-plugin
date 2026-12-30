@@ -1,14 +1,9 @@
 package com.evi.live.engine;
 
 import com.evi.live.journal.Profit;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
+import com.google.gson.*;
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * {@link Engine.Response} written as the JSON the bridge's GET /api/suggestion sends ({@code send(200, {...})}), field for
@@ -30,7 +25,7 @@ public final class ResponseJson {
   /** A double: its EXACT value; a non-finite one (never in an answer) as the parity recorder's tag. */
   public static JsonElement number(double d) {
     if (Double.isNaN(d) || Double.isInfinite(d)) {
-      JsonObject t = new JsonObject();
+      var t = new JsonObject();
       t.addProperty("$num", Double.isNaN(d) ? "NaN" : d > 0 ? "Infinity" : "-Infinity");
       return t;
     }
@@ -45,36 +40,30 @@ public final class ResponseJson {
   }
 
   /** Sets {@code k} only when {@code n} is not null (an undefined JS field). */
-  public static void put(JsonObject o, String k, Number n) {
-    if (n != null) o.add(k, number(n));
-  }
+  static void put(JsonObject o, String k, Number n) { if (n != null) o.add(k, number(n)); }
 
-  public static void put(JsonObject o, String k, String s) {
-    if (s != null) o.addProperty(k, s);
-  }
+  static void put(JsonObject o, String k, String s) { if (s != null) o.addProperty(k, s); }
 
-  public static void put(JsonObject o, String k, Boolean b) {
-    if (b != null) o.addProperty(k, b);
-  }
+  static void put(JsonObject o, String k, Boolean b) { if (b != null) o.addProperty(k, b); }
 
   /** A JSON value with every number rewritten as its double's exact value (an opaque hook object, e.g. a forecast). */
-  public static JsonElement exact(JsonElement e) {
+  static JsonElement exact(JsonElement e) {
     if (e == null || e.isJsonNull()) return e;
     if (e.isJsonPrimitive()) return e.getAsJsonPrimitive().isNumber() ? number(Double.parseDouble(e.getAsString())) : e;
     if (e.isJsonArray()) {
-      JsonArray a = new JsonArray();
+      var a = new JsonArray();
       for (JsonElement x : e.getAsJsonArray()) a.add(exact(x));
       return a;
     }
-    JsonObject o = new JsonObject();
-    for (Map.Entry<String, JsonElement> x : e.getAsJsonObject().entrySet()) o.add(x.getKey(), exact(x.getValue()));
+    var o = new JsonObject();
+    for (var x : e.getAsJsonObject().entrySet()) o.add(x.getKey(), exact(x.getValue()));
     return o;
   }
 
   /** A sell-support reading. */
-  public static JsonElement detail(SellSupport.Detail d) {
+  static JsonElement detail(SellSupport.Detail d) {
     if (d == null) return JsonNull.INSTANCE;
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     put(j, "units", d.units);
     put(j, "hours", d.hours);
     put(j, "averagePaid", d.averagePaid);
@@ -90,14 +79,14 @@ public final class ResponseJson {
     return j;
   }
 
-  public static JsonElement verdict(Verdict.Result v) {
+  static JsonElement verdict(Verdict.Result v) {
     if (v == null) return JsonNull.INSTANCE;
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     j.addProperty("level", v.level);
     j.addProperty("label", v.label);
-    JsonArray checks = new JsonArray();
+    var checks = new JsonArray();
     for (Verdict.Line l : v.checks) {
-      JsonObject c = new JsonObject();
+      var c = new JsonObject();
       if (l.ok == null) c.add("ok", JsonNull.INSTANCE);
       else c.addProperty("ok", l.ok);
       c.addProperty("text", l.text);
@@ -111,9 +100,9 @@ public final class ResponseJson {
    * A suggestion as the JS object serialises (a null field is absent). An opaque hook object (the forecast, the fill
    * outlook) is written only when it is a JSON tree; the self-contained build ships no forecast hook (plan decision 13).
    */
-  public static JsonElement pick(Pick p) {
+  static JsonElement pick(Pick p) {
     if (p == null) return JsonNull.INSTANCE;
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     j.add("itemId", number(p.itemId));
     put(j, "name", p.name);
     put(j, "action", p.action);
@@ -128,7 +117,7 @@ public final class ResponseJson {
     put(j, "lossIfSoldNow", p.lossIfSoldNow);
     put(j, "netIfSoldNow", p.netIfSoldNow);
     if (p.endedUnseen != null) {
-      JsonObject u = new JsonObject();
+      var u = new JsonObject();
       u.addProperty("sellId", p.endedUnseen.sellId);
       u.add("price", number(p.endedUnseen.price));
       u.add("at", number(p.endedUnseen.at));
@@ -141,19 +130,28 @@ public final class ResponseJson {
     if (p.forecast instanceof JsonElement) j.add("forecast", exact((JsonElement) p.forecast));
     if (p.fillOutlook instanceof JsonElement) j.add("fillOutlook", exact((JsonElement) p.fillOutlook));
     if (p.fillHistoryHoursTraded != null) {
-      JsonObject fh = new JsonObject();
+      var fh = new JsonObject();
       fh.add("hoursTraded", number(p.fillHistoryHoursTraded));
       fh.add("hours", number(p.fillHistoryHours));
       j.add("fillHistory", fh);
     }
     if (p.stretch != null) {
-      JsonObject st = new JsonObject();
+      var st = new JsonObject();
       st.add("level", number(p.stretch.level));
       st.add("abovePct", number(p.stretch.abovePct));
       j.add("stretch", st);
     }
+    if (p.patientBid != null) {
+      var pb = new JsonObject();
+      pb.add("price", number(p.patientBid.price));
+      pb.add("quickPrice", number(p.patientBid.quickPrice));
+      pb.add("abovePct", number(p.patientBid.abovePct));
+      pb.addProperty("message", p.patientBid.message);
+      pb.addProperty("caution", p.patientBid.caution);
+      j.add("patientBid", pb);
+    }
     if (p.patience != null) {
-      JsonObject pa = new JsonObject();
+      var pa = new JsonObject();
       pa.add("price", number(p.patience.price));
       pa.add("quickPrice", number(p.patience.quickPrice));
       pa.add("typicalHigh", number(p.patience.typicalHigh));
@@ -170,7 +168,7 @@ public final class ResponseJson {
   /** lookupItemPrice's {itemId, buyPrice, sellPrice}, plus withCostBasis's fields when it added them. */
   public static JsonElement price(ItemPrice p) {
     if (p == null) return JsonNull.INSTANCE;
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     j.add("itemId", number(p.itemId));
     j.add("buyPrice", number(p.buyPrice));
     j.add("sellPrice", number(p.sellPrice));
@@ -184,7 +182,7 @@ public final class ResponseJson {
 
   /** One {@code relistAdvice} entry, the fields the server keeps. */
   public static JsonElement note(AdviceNote n) {
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     j.add("itemId", number(n.itemId));
     put(j, "name", n.name);
     put(j, "message", n.message);
@@ -214,8 +212,8 @@ public final class ResponseJson {
     return j;
   }
 
-  public static JsonArray notes(List<AdviceNote> list) {
-    JsonArray a = new JsonArray();
+  static JsonArray notes(List<AdviceNote> list) {
+    var a = new JsonArray();
     for (AdviceNote n : list) a.add(note(n));
     return a;
   }
@@ -223,7 +221,7 @@ public final class ResponseJson {
   /** The sidebar's profit line (server.mjs profitSince): {@code since} is sent as null when the player never reset it. */
   public static JsonElement profit(Profit p) {
     if (p == null) return JsonNull.INSTANCE;
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     j.add("since", number(p.since));
     j.add("gp", number(p.gp));
     j.add("trades", number(p.trades));
@@ -235,9 +233,9 @@ public final class ResponseJson {
   }
 
   /** One {@code heldBack} row: a held-back pick is the whole candidate (as the bridge pushes it), anything else {itemId, reason}. */
-  public static JsonElement heldBack(Engine.HeldBack h) {
+  static JsonElement heldBack(Engine.HeldBack h) {
     if (h.pick != null) return pick(h.pick);
-    JsonObject r = new JsonObject();
+    var r = new JsonObject();
     r.add("itemId", number(h.itemId));
     put(r, "reason", h.reason);
     return r;
@@ -245,22 +243,34 @@ public final class ResponseJson {
 
   /** The whole body, in the bridge's key order; a failed request is {@code {error}} (the bridge's 502 body). */
   public static JsonObject response(Engine.Response r) {
-    JsonObject j = new JsonObject();
+    var j = new JsonObject();
     if (r.error != null) {
       j.addProperty("error", r.error);
       return j;
     }
     j.add("suggestion", pick(r.suggestion));
-    JsonArray additional = new JsonArray();
+    var additional = new JsonArray();
     for (Pick a : r.additional) additional.add(pick(a));
     j.add("additional", additional);
     j.add("openItemPrice", price(r.openItemPrice));
-    JsonArray slotPrices = new JsonArray();
+    var slotPrices = new JsonArray();
     for (ItemPrice p : r.slotPrices) slotPrices.add(price(p));
     j.add("slotPrices", slotPrices);
-    JsonArray slotFill = new JsonArray();
+    if (!r.slotBids.isEmpty()) { // server.mjs: the key is absent when no running offer's item is stretched
+      var slotBids = new JsonArray();
+      for (Engine.SlotBid b : r.slotBids) {
+        var o = new JsonObject();
+        o.add("itemId", number(b.itemId));
+        o.add("price", number(b.price));
+        o.add("abovePct", number(b.abovePct));
+        o.addProperty("message", b.message);
+        slotBids.add(o);
+      }
+      j.add("slotBids", slotBids);
+    }
+    var slotFill = new JsonArray();
     for (Engine.SlotFill f : r.slotFill) {
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       o.add("itemId", number(f.itemId));
       o.add("estimatedFillMinutes", number(f.estimatedFillMinutes));
       o.addProperty("likelyToFillInTime", f.likelyToFillInTime);
@@ -268,21 +278,21 @@ public final class ResponseJson {
     }
     j.add("slotFill", slotFill);
     j.add("relistAdvice", notes(r.relistAdvice));
-    JsonObject slots = new JsonObject();
+    var slots = new JsonObject();
     slots.add("free", number(r.slots.free));
     slots.add("collectable", number(r.slots.collectable));
     slots.addProperty("full", r.slots.full);
     slots.addProperty("tight", r.slots.tight);
     slots.add("sellSlotsOwed", number(r.slots.sellSlotsOwed));
     slots.addProperty("buysHeldForExits", r.slots.buysHeldForExits);
-    JsonArray positionItems = new JsonArray();
+    var positionItems = new JsonArray();
     for (Integer id : r.slots.positionItems) positionItems.add(number(id));
     slots.add("positionItems", positionItems);
     j.add("slots", slots);
     j.add("profit", profit(r.profit));
     if (r.reachable == null) j.add("reachable", JsonNull.INSTANCE);
     else {
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       if (r.reachable.name == null) o.add("name", JsonNull.INSTANCE);
       else o.addProperty("name", r.reachable.name);
       o.add("itemId", number(r.reachable.itemId));
@@ -293,11 +303,11 @@ public final class ResponseJson {
     }
     if (r.fellThroughFromHistory == null) j.add("fellThroughFromHistory", JsonNull.INSTANCE);
     else {
-      JsonObject o = new JsonObject();
+      var o = new JsonObject();
       put(o, "name", r.fellThroughFromHistory.name); // {name: undefined} is {} in JSON
       j.add("fellThroughFromHistory", o);
     }
-    JsonArray heldBack = new JsonArray();
+    var heldBack = new JsonArray();
     for (Engine.HeldBack h : r.heldBack) heldBack.add(heldBack(h));
     j.add("heldBack", heldBack);
     return j;

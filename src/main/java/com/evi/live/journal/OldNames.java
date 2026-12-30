@@ -1,18 +1,9 @@
 package com.evi.live.journal;
 
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.*;
 import java.io.IOException;
 import java.io.StringReader;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * A character's FORMER display names, as the player states them for the one-time import (the maintainer's decision, 8 Oct 2026):
@@ -44,7 +35,7 @@ public final class OldNames {
   /** Former name keys refused (see the class note). */
   private final Set<String> refused;
   /** Whether the file held an {@code oldNames} object at all (even an empty one). */
-  public final boolean present;
+  final boolean present;
 
   private OldNames(Map<String, String> current, Set<String> refused, boolean present) {
     this.current = Collections.unmodifiableMap(current);
@@ -53,23 +44,15 @@ public final class OldNames {
   }
 
   /** How many former names are mapped (usable), and how many were refused. */
-  public int mapped() {
-    return current.size();
-  }
+  int mapped() { return current.size(); }
 
-  public int refusedCount() {
-    return refused.size();
-  }
+  int refusedCount() { return refused.size(); }
 
   /** Whether trades kept under {@code key} (a {@link CharacterNames#key}) are refused. */
-  boolean refused(String key) {
-    return key != null && refused.contains(key);
-  }
+  boolean refused(String key) { return key != null && refused.contains(key); }
 
   /** The current name key a former name key maps to, or null when it is not a (usable) former name. */
-  String currentOf(String key) {
-    return key == null ? null : current.get(key);
-  }
+  String currentOf(String key) { return key == null ? null : current.get(key); }
 
   /** From explicit pairs (former name, current name; a null current name is an invalid entry). Package-private: tests. */
   static OldNames of(List<String[]> pairs, boolean present) {
@@ -86,7 +69,7 @@ public final class OldNames {
       targets.computeIfAbsent(k, x -> new LinkedHashSet<>()).add(v);
     }
     Map<String, String> current = new HashMap<>();
-    for (Map.Entry<String, Set<String>> e : targets.entrySet()) {
+    for (var e : targets.entrySet()) {
       String k = e.getKey();
       if (refused.contains(k)) continue;
       if (e.getValue().size() > 1) {
@@ -99,7 +82,7 @@ public final class OldNames {
     // Chains: a current name that is itself a stated former name (mapped or refused) -- refused, never followed.
     Set<String> former = new HashSet<>(current.keySet());
     former.addAll(refused);
-    for (Map.Entry<String, String> e : new ArrayList<>(current.entrySet())) {
+    for (var e : new ArrayList<>(current.entrySet())) {
       if (former.contains(e.getValue())) {
         current.remove(e.getKey());
         refused.add(e.getKey());

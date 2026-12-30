@@ -45,7 +45,7 @@ import java.util.stream.Collectors;
  *       {@code java.nio.channels}</b>, which a JDK class can only be used from by naming it in an import or in
  *       full (only {@code java.lang} is implicit). So {@code PrintWriter}, {@code PrintStream}, {@code InetAddress},
  *       {@code SocketChannel} and {@code FileSystems} are caught without listing them, and any class added later
- *       must be put on the list deliberately. <b>Wildcard imports are banned for the same reason</b>: they would
+ *       must be put on the list deliberately. <b>Wildcard imports of any package not on {@link #WILDCARD_ALLOWED} are banned for the same reason</b>: they would
  *       let a class be used without its package ever being written.</li>
  *   <li>Packages with nothing a flipping plugin needs: {@code java.beans} (reflection by another name),
  *       {@code javax.net} and {@code .createSocket(} (raw sockets, also reachable from OkHttp's socket factories),
@@ -96,6 +96,13 @@ public final class HubRulesScanTest {
   static final String JAVA_NIO_CHANNELS_ALLOWED = "FileChannel|FileLock|Channels|ReadableByteChannel|WritableByteChannel|SeekableByteChannel"
     + "|ByteChannel|ClosedChannelException|OverlappingFileLockException";
 
+  /** Packages that may be imported whole (the Hub recommends it to keep a plugin small). Nothing in them opens a file, a connection or a class
+   *  by name, or its bare name is a rule of its own (Desktop, FocusManager, Formatter, own Gson / OkHttpClient). Every other package is named
+   *  class by class: java.io, java.net, java.nio, java.util.zip, java.security, java.lang.*. */
+  static final String WILDCARD_ALLOWED = "java\\.util(\\.(concurrent|function|regex|stream))?|java\\.(time|math)|java\\.awt(\\.(event|geom))?"
+    + "|javax\\.swing(\\.(border|event|text))?|javax\\.inject|lombok|static com\\.evi\\.live\\.(Ui|EviLivePanel|engine\\.JsValues)|okhttp3|com\\.google\\.gson(\\.stream)?|com\\.evi\\.live(\\.\\w+){0,2}"
+    + "|net\\.runelite\\.api(\\.(events|gameval|widgets))?|net\\.runelite\\.client\\.(config|events|input|plugins|ui|ui\\.overlay)";
+
   static String outside(String pkg, String allowed) {
     return "\\b" + pkg.replace(".", "\\.") + "\\.(?!(?:" + allowed + ")\\b)\\w[\\w.]*";
   }
@@ -139,7 +146,7 @@ public final class HubRulesScanTest {
     new Rule("own Gson instance", "\\bnew\\s+(com\\.google\\.gson\\.)?Gson(Builder)?\\s*\\("),
     new Rule("own OkHttp instance", "\\bnew\\s+(okhttp3\\.)?OkHttpClient(\\.Builder)?\\s*\\("),
     new Rule("Filepath.Unchecked", "\\bFilepath\\.Unchecked\\b|\\bUnchecked\\.get"),
-    new Rule("wildcard import (hides which classes a file uses)", "\\bimport\\s+(static\\s+)?[\\w.]+\\.\\*"),
+    new Rule("wildcard import (hides which classes a file uses)", "\\bimport\\s+(?!(?:" + WILDCARD_ALLOWED + ")\\.\\*)(static\\s+)?[\\w.]+\\.\\*"),
     new Rule("static import of a banned member", "\\bimport\\s+static\\s+java\\.lang\\.(Thread|Class|Runtime|ClassLoader|ProcessBuilder|Process|System\\.load\\w*)\\b"
       + "|\\bimport\\s+static\\s+[\\w.]*\\bLinkBrowser\\.open\\b"),
     new Rule("net.runelite package", "^\\s*package\\s+net\\.runelite\\b"));
@@ -378,7 +385,8 @@ public final class HubRulesScanTest {
       "import java.nio.channels.SocketChannel;", "java.nio.channels.AsynchronousFileChannel.open(p);", "import java.nio.file.Path;",
       "import static java.nio.file.Files.readAllBytes;", "jdk.internal.misc.Unsafe u;", "com.sun.net.httpserver.HttpServer.create();",
       "java.lang.management.ManagementFactory.getPlatformMBeanServer();", "ProcessHandle.current();", "java.util.concurrent.locks.LockSupport.parkNanos(1);",
-      "import java.util.zip.*;", "import static java.lang.Class.forName;", "import static java.lang.System.loadLibrary;",
+      "import java.util.zip.*;", "import java.nio.file.*;", "import java.net.*;", "import net.runelite.client.util.*;", "import java.lang.reflect.*;",
+      "import static java.util.Objects.*;", "import static java.lang.Class.forName;", "import static java.lang.System.loadLibrary;",
       "import static net.runelite.client.util.LinkBrowser.open;", "java.rmi.Naming.lookup(u);", "new javax.naming.InitialContext();",
       // ...and Unicode-escape evasion, decoded exactly as javac decodes it (these are the raw source characters).
       "Thread.\\u0073leep(1);", "Thread.\\uuuu0073leep(1);", "\\u0054hread.sleep(1);",
@@ -401,7 +409,8 @@ public final class HubRulesScanTest {
       "import java.io.BufferedReader;", "import java.io.InputStream;", "import java.io.OutputStream;", "import java.net.Proxy;", "import java.net.URLEncoder;",
       "import java.net.URI;", ".proxy(Proxy.NO_PROXY)", "import java.nio.channels.FileChannel;",
       "import java.nio.file.StandardCopyOption;", "import java.nio.file.StandardOpenOption;", "import java.nio.file.attribute.FileTime;",
-      "import java.nio.charset.StandardCharsets;", "import java.util.List;", "import static java.util.Objects.requireNonNull;",
+      "import java.nio.charset.StandardCharsets;", "import java.util.List;", "import static java.util.Objects.requireNonNull;", "import java.util.*;", "import lombok.*;",
+      "import com.google.gson.*;", "import net.runelite.client.ui.*;",
       "java.util.List<String> xs = new java.util.ArrayList<>();", "map.merge(k, 1, Integer::sum);", "Store.replay(all, this::write);",
       "types.stream().map(Enum::name)", "clientThread.invokeLater(Handler.this::fill);", "new Panel(this::pair, this::skip);", "Supplier<Thread> t = Thread::new;",
       "x.sort(Store::jsDefaultCompare);", "LongSupplier c = System::currentTimeMillis;", "boolean b = x ? y : z;", "String s = \"\\u00b7 yours\";",

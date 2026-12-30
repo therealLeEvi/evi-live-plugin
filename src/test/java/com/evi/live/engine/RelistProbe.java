@@ -22,6 +22,6 @@ public final class RelistProbe {
     Relist.SellOffer offer = new Relist.SellOffer(itemId, name, price, remaining, now - minutesUp * 60_000);
     Map<Integer, AdviceNote.Price> prices = Collections.singletonMap(itemId, new AdviceNote.Price(market, market));
     Map<Integer, Double> basis = paid == null ? Collections.emptyMap() : Collections.singletonMap(itemId, paid);
-    return Relist.relistAdvice(Collections.singletonList(offer), prices, basis, target, now);
+    return Relist.relistAdvice(Collections.singletonList(offer), prices, basis, target, now, null);
   }
 }

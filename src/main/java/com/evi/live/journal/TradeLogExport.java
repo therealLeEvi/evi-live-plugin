@@ -1,20 +1,10 @@
 package com.evi.live.journal;
 
+import lombok.*;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The trade log a player can save and send by hand (9 Oct 2026, the maintainer's decision: VOLUNTARY sharing, option 2 of the
@@ -46,7 +36,7 @@ public final class TradeLogExport {
   /** The folder, inside the plugin's data folder, the file is saved in. */
   public static final String SHARE_DIR = "share";
   /** One table: an {@code offer} row leaves the flip columns empty and a {@code flip} row the offer columns. */
-  public static final String HEADER = "record,ref,item_id,item_name,side,state,price,evi_price,evi_link,quantity,filled,cancelled,ended_unseen,known_start,"
+  static final String HEADER = "record,ref,item_id,item_name,side,state,price,evi_price,evi_link,quantity,filled,cancelled,ended_unseen,known_start,"
     + "ticks_to_fill,first_seen_utc,last_seen_utc,completed_utc,matched,buy_ref,sell_refs,cost,proceeds,profit,first_buy_utc,last_sell_utc";
   static final int COLUMNS = HEADER.split(",", -1).length;
   static final String EOL = "\r\n";
@@ -54,21 +44,13 @@ public final class TradeLogExport {
   private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).withZone(ZoneOffset.UTC);
 
   /** The file's name for a (local) day: a second save on the same day replaces that day's file. */
-  public static String fileName(LocalDate day) {
-    return "evi-trade-log-" + day + ".csv";
-  }
+  public static String fileName(LocalDate day) { return "evi-trade-log-" + day + ".csv"; }
 
   /** The file's bytes and what it counted. */
-  public static final class Csv {
-    public final byte[] bytes;
-    public final int offers;
-    public final int flips;
-
-    Csv(byte[] bytes, int offers, int flips) {
-      this.bytes = bytes;
-      this.offers = offers;
-      this.flips = flips;
-    }
+  @RequiredArgsConstructor
+  static final class Csv {
+    final byte[] bytes;
+    public final int offers, flips;
   }
 
   /**
@@ -96,12 +78,8 @@ public final class TradeLogExport {
     final String matched;
     final int itemId;
     final String item;
-    final long quantity;
-    final long cost;
-    final long proceeds;
-    final long profit;
-    final Long firstBuy;
-    final Long lastSell;
+    final long quantity, cost, proceeds, profit;
+    final Long firstBuy, lastSell;
     final String buyId;
     final List<String> sellIds;
 
@@ -151,7 +129,7 @@ public final class TradeLogExport {
       .thenComparing(f -> f.firstBuy, Comparator.nullsLast(Comparator.naturalOrder()))
       .thenComparingInt(f -> f.itemId));
 
-    StringBuilder sb = new StringBuilder(256 + 160 * (offers.size() + flips.size()));
+    var sb = new StringBuilder(256 + 160 * (offers.size() + flips.size()));
     sb.append("sep=,").append(EOL).append(HEADER).append(EOL);
     Map<String, Integer> refs = new HashMap<>();
     int ref = 0;
@@ -191,7 +169,7 @@ public final class TradeLogExport {
       row[18] = f.matched;
       Integer buy = f.buyId == null ? null : refs.get(f.buyId);
       row[19] = buy == null ? null : String.valueOf(buy);
-      StringBuilder sells = new StringBuilder();
+      var sells = new StringBuilder();
       for (String id : f.sellIds) {
         Integer s = id == null ? null : refs.get(id);
         if (s == null) continue;
@@ -215,18 +193,14 @@ public final class TradeLogExport {
 
   /** An offer EVI watched: not a purchase the player only told it about, and not an empty slot. */
   /** Yes/no rather than true/false: the file is read by players in a spreadsheet, not parsed by EVI. */
-  static String yesNo(boolean b) {
-    return b ? "yes" : "no";
-  }
+  static String yesNo(boolean b) { return b ? "yes" : "no"; }
 
   static boolean seen(Offer o) {
     return o != null && !Boolean.TRUE.equals(o.recorded) && o.itemId > 0 && o.state != null && !"EMPTY".equals(o.state);
   }
 
   /** ISO-8601 UTC to the millisecond, or empty when the journal holds no time. */
-  static String time(Long epochMs) {
-    return epochMs == null ? null : UTC.format(Instant.ofEpochMilli(epochMs));
-  }
+  static String time(Long epochMs) { return epochMs == null ? null : UTC.format(Instant.ofEpochMilli(epochMs)); }
 
   private static void line(StringBuilder sb, String[] row) {
     for (int i = 0; i < row.length; i++) {

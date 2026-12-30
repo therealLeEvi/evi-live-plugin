@@ -194,7 +194,7 @@ public final class EviLiveInProcessWiringTest {
     set(p, "suggestionCache", new SuggestionCache());
     set(p, "openItemPriceCache", new OpenItemPriceCache());
     set(p, "answers", new InProcessTransport(answerer, System::currentTimeMillis));
-    SwingUtilities.invokeAndWait(() -> run.panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
+    SwingUtilities.invokeAndWait(() -> run.panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
     set(p, "panel", run.panel);
     return run;
   }
@@ -245,8 +245,9 @@ public final class EviLiveInProcessWiringTest {
         sender.submit(() -> { }).get(10, TimeUnit.SECONDS);
       }
       check(get(p, "inProcessProfitSince") != null, "Reset keeps its time in the plugin");
-      // the import line is shown (4.0.0): the journal's notice reaches the sidebar, and carries no bridge-era word either
-      call(p, "showImportNotice", new Class<?>[]{String.class}, PluginJournal.IMPORT_MISSING_NOTICE);
+      // the journal's health line reaches the sidebar, and carries no bridge-era word either
+      final String full = "This character's trade record is 84% full.";
+      run.panel.journalNotice(full);
       call(p, "pollSuggestion", new Class<?>[]{long.class}, 1L);
       edt();
       edt();
@@ -255,11 +256,11 @@ public final class EviLiveInProcessWiringTest {
         check(!seen.contains(word), "the sidebar shows bridge-era wording (\"" + word + "\"):\n" + seen);
       check(seen.contains("Connected to OSRS Wiki prices. Last update: "), "the status line names the Wiki prices:\n" + seen);
       check(seen.startsWith("EVI Live\n"), "the sidebar's title is \"EVI Live\" (no \"Local\", no non-ASCII dot):\n" + seen);
-      check(seen.contains(PluginJournal.IMPORT_MISSING_NOTICE + "\n"), "the journal's import line reaches the sidebar:\n" + seen);
+      check(seen.contains(full + "\n"), "the journal's line reaches the sidebar:\n" + seen);
       // and the journal's "hide" (null) takes it away again
-      call(p, "showImportNotice", new Class<?>[]{String.class}, (Object) null);
+      run.panel.journalNotice(null);
       edt();
-      check(!visibleText(run.panel).contains("Import is on"), "the journal's hide must take the import line away:\n" + visibleText(run.panel));
+      check(!visibleText(run.panel).contains(full), "the journal's hide must take the line away:\n" + visibleText(run.panel));
     } finally {
       sender.shutdown();
     }
@@ -272,10 +273,9 @@ public final class EviLiveInProcessWiringTest {
 
   static void pollThread() throws Exception {
     Filepath root = TestFiles.tempDir("evi-inprocess-wiring");
-    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, s -> new JsonParser().parse(s), () -> false, m -> { });
+    PluginJournal journal = new PluginJournal(root, System::currentTimeMillis, s -> new JsonParser().parse(s), m -> { });
     journal.start();
-    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), System.currentTimeMillis(), null, ItemCatalog.parse(MAPPING), null, null,
-      Long.MIN_VALUE, 140, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, true, 120);
+    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), System.currentTimeMillis(), null, ItemCatalog.parse(MAPPING), null, null, null, null, Long.MIN_VALUE, 140, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, true, 120);
     EngineFeed.MarketSource market = new EngineFeed.MarketSource() {
       @Override public EngineFeed.Market market(long nowMs) {
         return m;
@@ -287,7 +287,7 @@ public final class EviLiveInProcessWiringTest {
     };
     // The plugin's own guard: true on the client thread or the EDT. Here a thread named "client" stands for the client thread.
     InProcessEngine engine = new InProcessEngine(root, EngineFeed.journalOf(() -> journal), market, s -> new JsonParser().parse(s), x -> { },
-      () -> "client".equals(Thread.currentThread().getName()) || SwingUtilities.isEventDispatchThread(), () -> null);
+      () -> "client".equals(Thread.currentThread().getName()) || SwingUtilities.isEventDispatchThread(), () -> null, null, account -> java.util.Collections.emptyList(), null);
     try {
       Run run = inProcess(engine);
       Throwable[] failed = {null};
@@ -412,7 +412,7 @@ public final class EviLiveInProcessWiringTest {
             Map<String, Long> breakEven = new HashMap<>();
             Long be = paid == null ? null : Tax.breakEvenSellPrice(item, paid);
             if (be != null) breakEven.put(String.valueOf(item), be);
-            List<EviLivePlugin.ActiveOffer> offers = Collections.singletonList(new EviLivePlugin.ActiveOffer(item, price, false, "Abyssal whip", 10));
+            List<EviLivePlugin.ActiveOffer> offers = Collections.singletonList(new EviLivePlugin.ActiveOffer(-1, item, price, false, "Abyssal whip", 10));
             List<EviLivePlugin.AdviceCard> one = EviLivePlugin.offerCards(offers, new Suggestion[]{live}, null, advice, breakEven, true);
             List<EviLivePlugin.AdviceCard> two = EviLivePlugin.offerCards(offers, new Suggestion[]{live}, null, advice, breakEven, false);
             String where = "gap " + gap + ", paid " + paid + ", break-even " + be + ", " + minutes + " min, pace " + target;
@@ -458,7 +458,7 @@ public final class EviLiveInProcessWiringTest {
     live.itemId = item;
     live.buyPrice = 1_100_000;
     live.sellPrice = 1_100_000;
-    List<EviLivePlugin.ActiveOffer> buy = Collections.singletonList(new EviLivePlugin.ActiveOffer(item, 1_000_000, true, "Abyssal whip", 3));
+    List<EviLivePlugin.ActiveOffer> buy = Collections.singletonList(new EviLivePlugin.ActiveOffer(-1, item, 1_000_000, true, "Abyssal whip", 3));
     for (boolean mode : new boolean[]{true, false}) {
       List<EviLivePlugin.AdviceCard> cards = EviLivePlugin.offerCards(buy, new Suggestion[]{live}, null, null, Collections.singletonMap(String.valueOf(item), 2_000_000L), mode);
       check(cards.size() == 1 && "Priced under market".equals(cards.get(0).label), "a buy offer's drift hint, oneVoice=" + mode);

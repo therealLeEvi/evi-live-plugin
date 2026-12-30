@@ -1,14 +1,10 @@
 package com.evi.live;
 
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import net.runelite.api.Client;
-import net.runelite.api.FontID;
-import net.runelite.api.widgets.Widget;
-import net.runelite.api.widgets.WidgetPositionMode;
-import net.runelite.api.widgets.WidgetSizeMode;
-import net.runelite.api.widgets.WidgetTextAlignment;
-import net.runelite.api.widgets.WidgetType;
+import java.util.Locale;
+import javax.inject.*;
+import net.runelite.api.*;
+import net.runelite.api.widgets.*;
+import net.runelite.client.config.Keybind;
 
 /**
  * Shows a one-line text hint inside the open GE quantity/price prompt naming EVI's suggested
@@ -59,7 +55,7 @@ class SuggestionHintWidget {
       if (hint == null) return;
     }
     Suggestion s = geOffer.resolveOpenSuggestion(suggestionCache.get(), suggestionCache.extras(), openItemPriceCache.get());
-    GEOffer.PromptField field = geOffer.openFieldFor(s);
+    var field = geOffer.openFieldFor(s);
     hint.setText(field == GEOffer.PromptField.NONE ? "" : label(field, s));
     hint.revalidate();
   }
@@ -105,7 +101,7 @@ class SuggestionHintWidget {
     String key = keyName();
     switch (field) {
       case QUANTITY: return "EVI: press " + key + " for quantity " + format(s.quantity);
-      case BUY_PRICE: return "EVI: press " + key + " for buy price " + format(s.buyPrice) + " gp";
+      case BUY_PRICE: return "EVI: press " + key + " for " + (s.bidLeads() ? "patient bid " : "buy price ") + format(s.cardBuyPrice()) + " gp";
       case SELL_PRICE: return "EVI: press " + key + " for sell price " + format(s.sellPrice) + " gp"
         + (s.sellsAtLoss() && s.breakEvenPrice != null ? " - LOSS, break-even " + format(s.breakEvenPrice) + " gp" : "");
       default: return "";
@@ -113,12 +109,10 @@ class SuggestionHintWidget {
   }
 
   private String keyName() {
-    net.runelite.client.config.Keybind kb = config.suggestionKeybind();
+    Keybind kb = config.suggestionKeybind();
     String s = kb == null ? null : kb.toString();
     return (s == null || s.isEmpty() || "Not set".equalsIgnoreCase(s)) ? "hotkey" : s;
   }
 
-  private static String format(long value) {
-    return String.format("%,d", value);
-  }
+  private static String format(long value) { return String.format(Locale.US,"%,d", value); }
 }

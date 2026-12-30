@@ -194,7 +194,7 @@ public final class ForecastVectorsTest {
   // ------------------------------------------------------------------------------------------- 3. the hook
 
   static EngineFeed.Market market(long newest, long revision) {
-    return new EngineFeed.Market(null, 0, null, null, null, null, newest, 0, 0, 0, 0, revision);
+    return new EngineFeed.Market(null, 0, null, null, null, null, null, null, newest, 0, 0, 0, 0, revision, 0, 0 < 0, 0);
   }
 
   static void hook() throws Exception {
@@ -312,12 +312,11 @@ public final class ForecastVectorsTest {
 
   static void inProcess() throws Exception {
     Filepath root = TestFiles.tempDir("evi-forecast-inprocess");
-    PluginJournal journal = new PluginJournal(root, () -> NOW, s -> new JsonParser().parse(s), () -> false, m -> { });
+    PluginJournal journal = new PluginJournal(root, () -> NOW, s -> new JsonParser().parse(s), m -> { });
     journal.start();
     List<String> logged = Collections.synchronizedList(new ArrayList<>());
     List<HourBucket> hours = rising(HOUR_TS);
-    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), NOW - 30_000, WikiJson.hour(HOUR), ItemCatalog.parse(MAPPING), Collections.emptyMap(),
-      Collections.emptyMap(), HOUR_TS, InProcessEngine.BASIS_HOURS, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, true, InProcessEngine.BASIS_HOURS);
+    EngineFeed.Market m = new EngineFeed.Market(WikiJson.latest(LATEST), NOW - 30_000, WikiJson.hour(HOUR), ItemCatalog.parse(MAPPING), Collections.emptyMap(), Collections.emptyMap(), null, null, HOUR_TS, InProcessEngine.BASIS_HOURS, InProcessEngine.BASIS_HOURS + 1, 0, 0, 1, 0, true, InProcessEngine.BASIS_HOURS);
     InProcessEngine e = new InProcessEngine(root, EngineFeed.journalOf(() -> journal), new EngineFeed.MarketSource() {
       @Override public EngineFeed.Market market(long nowMs) {
         return m;
@@ -326,7 +325,7 @@ public final class ForecastVectorsTest {
       @Override public CompletableFuture<List<HourBucket>> hoursFrom(long fromTs) {
         return CompletableFuture.completedFuture(hours);
       }
-    }, s -> new JsonParser().parse(s), logged::add, () -> false, () -> null);
+    }, s -> new JsonParser().parse(s), logged::add, () -> false, () -> null, null, account -> java.util.Collections.emptyList(), null);
     try {
       String base = "includeMarket=1&minProfit=1000&cash=1000000";
       JsonObject six = parse(e.request(base + "&forecast=6h", NOW).get(30, TimeUnit.SECONDS).body);

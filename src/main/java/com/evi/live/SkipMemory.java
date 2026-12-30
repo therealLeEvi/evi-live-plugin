@@ -1,10 +1,7 @@
 package com.evi.live;
 
-import java.util.Collections;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
+import lombok.*;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -34,6 +31,7 @@ import java.util.function.LongSupplier;
  * every read and dropped from storage on the next write, so the value never grows past what the
  * player skipped in the last four hours. Thread-safe: the poll thread reads, the Swing thread writes.
  */
+@RequiredArgsConstructor
 final class SkipMemory {
   /** How long a Skip lasts: one Grand Exchange buy-limit window. */
   static final long SKIP_MILLIS = TimeUnit.HOURS.toMillis(4);
@@ -58,20 +56,23 @@ final class SkipMemory {
   private String loadedFor;
   private Map<Integer, Long> until = new TreeMap<>();
 
-  SkipMemory(Store store, LongSupplier clock) {
-    this.store = store;
-    this.clock = clock;
-  }
 
   /** Sets the item aside for SKIP_MILLIS on the current account. Returns false when no account is
    *  known, so the caller can fall back to a session-only skip. */
   synchronized boolean skip(int itemId) {
+    return skipFor(itemId, SKIP_MILLIS);
+  }
+
+  /** As {@link #skip}, for a time the caller names (a patient bid that went unfilled rests a day). Never shortens a
+   *  longer set-aside the item already has. */
+  synchronized boolean skipFor(int itemId, long millis) {
     String profile = profile();
     if (profile == null) return false;
     long now = clock.getAsLong();
     if (!load(profile)) return false; // unreadable just now: a session-only skip, never a write over the stored list
     prune(now);
-    until.put(itemId, now + SKIP_MILLIS);
+    Long had = until.get(itemId);
+    until.put(itemId, Math.max(had == null ? 0L : had, now + millis));
     store.write(profile, format(until));
     return true;
   }
@@ -83,7 +84,7 @@ final class SkipMemory {
     load(profile);
     long now = clock.getAsLong();
     Set<Integer> ids = new TreeSet<>();
-    for (Map.Entry<Integer, Long> e : until.entrySet()) if (e.getValue() > now) ids.add(e.getKey());
+    for (var e : until.entrySet()) if (e.getValue() > now) ids.add(e.getKey());
     return ids;
   }
 
@@ -125,9 +126,7 @@ final class SkipMemory {
     return true;
   }
 
-  private void prune(long now) {
-    until.values().removeIf(expiry -> expiry <= now);
-  }
+  private void prune(long now) { until.values().removeIf(expiry -> expiry <= now); }
 
   /** Lenient on purpose: a malformed entry is dropped rather than failing the whole list, because a
    *  hand-edited or truncated value must never stop the plugin suggesting at all. */
@@ -147,8 +146,8 @@ final class SkipMemory {
   }
 
   static String format(Map<Integer, Long> until) {
-    StringBuilder b = new StringBuilder();
-    for (Map.Entry<Integer, Long> e : new TreeMap<>(until).entrySet()) {
+    var b = new StringBuilder();
+    for (var e : new TreeMap<>(until).entrySet()) {
       if (b.length() > 0) b.append(',');
       b.append(e.getKey()).append(':').append(e.getValue());
     }

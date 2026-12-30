@@ -1,7 +1,6 @@
 package com.evi.live.market;
 
-import com.google.gson.stream.JsonReader;
-import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.*;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.TreeMap;
@@ -37,9 +36,7 @@ public final class WikiJson {
 
   /** Beyond 2^53 JavaScript holds a whole number as the NEAREST double ({@code 9007199254740993} reads as {@code ...992});
    *  a long converts to that same double. No GE price comes near this; it keeps the two readers identical anyway. */
-  static long asJavaScript(long whole) {
-    return whole > MAX_SAFE || whole < -MAX_SAFE ? (long) (double) whole : whole;
-  }
+  static long asJavaScript(long whole) { return whole > MAX_SAFE || whole < -MAX_SAFE ? (long) (double) whole : whole; }
 
   private static final long MAX_SAFE = 9007199254740991L;
 
@@ -99,7 +96,7 @@ public final class WikiJson {
    * an average that is null or absent stays absent; a volume that is null or absent is 0.
    */
   public static HourBucket hour(String body) throws IOException {
-    JsonReader r = new JsonReader(new StringReader(body));
+    var r = new JsonReader(new StringReader(body));
     Long ts = null;
     TreeMap<Integer, long[]> rows = new TreeMap<>();
     r.beginObject();
@@ -144,7 +141,7 @@ public final class WikiJson {
    * they printed. Integers on both API versions, rounded anyway so the rule has no exceptions.
    */
   public static LatestPrices latest(String body) throws IOException {
-    JsonReader r = new JsonReader(new StringReader(body));
+    var r = new JsonReader(new StringReader(body));
     TreeMap<Integer, LatestPrices.Quote> quotes = new TreeMap<>();
     r.beginObject();
     while (r.hasNext()) {

@@ -138,7 +138,7 @@ public final class JournalVectorsTest {
         for (JsonElement p : a.get(0).getAsJsonArray()) {
           JsonObject o = p.getAsJsonObject();
           positions.add(new FifoMatcher.OpenPosition(Js.string(o.get("account")), i(o, "itemId"), null, null, l(o, "remaining"),
-            l(o, "remaining"), null, Js.number(o.get("unitCost")), false));
+            l(o, "remaining"), null, Js.number(o.get("unitCost")), false, null, null));
         }
         List<Offer> active = new ArrayList<>();
         for (JsonElement o : a.get(1).getAsJsonArray()) active.add(offer(o.getAsJsonObject()));
@@ -341,7 +341,7 @@ public final class JournalVectorsTest {
         return o;
       }
       case "recordPurchase": {
-        Store.RecordResult r = store.recordPurchase(args.getAsJsonObject(), at);
+        StoreReview.RecordResult r = StoreReview.recordPurchase(store, args.getAsJsonObject(), at);
         JsonObject o = new JsonObject();
         ParityJson.put(o, "removed", r.removed);
         ParityJson.put(o, "recorded", r.recorded);
@@ -352,13 +352,13 @@ public final class JournalVectorsTest {
       }
       case "confirm": {
         String id = op.has("result") && op.get("result").isJsonObject() ? op.getAsJsonObject("result").get("id").getAsString() : "never-used";
-        return ParityJson.manualFlip(store.confirm(args.getAsJsonObject(), at, () -> id));
+        return ParityJson.manualFlip(StoreReview.confirm(store, args.getAsJsonObject(), at, () -> id));
       }
       case "setRemoved":
-        store.setRemoved(args.getAsJsonObject());
+        StoreReview.setRemoved(store, args.getAsJsonObject());
         return ok();
       case "reopen":
-        store.reopen(args.getAsJsonObject());
+        StoreReview.reopen(store, args.getAsJsonObject());
         return ok();
       case "importFlips": {
         Store.ImportResult r = store.importFlips(args.getAsJsonObject());

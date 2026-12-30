@@ -1,10 +1,7 @@
 package com.evi.live.journal;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonPrimitive;
-import java.math.BigDecimal;
-import java.math.MathContext;
-import java.math.RoundingMode;
+import com.google.gson.*;
+import java.math.*;
 import java.text.NumberFormat;
 import java.util.Locale;
 
@@ -34,17 +31,15 @@ public final class Js {
   /** Number.MAX_SAFE_INTEGER. */
   public static final double MAX_SAFE = 9007199254740991.0;
   /** The default upper bound of store.mjs's integer(): 2^31-1. Beyond Max Cash is the open question here. */
-  public static final double INT32_MAX = 2147483647.0;
+  static final double INT32_MAX = 2147483647.0;
 
   /** Number.MAX_SAFE_INTEGER as a long. */
-  public static final long MAX_SAFE_LONG = 9007199254740991L;
+  static final long MAX_SAFE_LONG = 9007199254740991L;
   // 2^63: the first magnitude a long cannot hold (and -2^63 the last one it can).
   private static final double TWO_63 = 0x1p63;
 
   /** Number.isSafeInteger for a long. */
-  public static boolean isSafe(long v) {
-    return v >= -MAX_SAFE_LONG && v <= MAX_SAFE_LONG;
-  }
+  static boolean isSafe(long v) { return v >= -MAX_SAFE_LONG && v <= MAX_SAFE_LONG; }
 
   // ------------------------------------------------------------------------------- GP arithmetic
   //
@@ -60,7 +55,7 @@ public final class Js {
   // journal decodes, is a value a double holds exactly, so (double) v loses nothing.
 
   /** a + b, as JS adds two integers (see above). */
-  public static long add(long a, long b) {
+  static long add(long a, long b) {
     if (isSafe(a) && isSafe(b)) {
       long r = a + b; // cannot overflow: both are under 2^53
       if (isSafe(r)) return r;
@@ -104,14 +99,10 @@ public final class Js {
   }
 
   /** Number.isSafeInteger. */
-  public static boolean isSafeInteger(double d) {
-    return !Double.isNaN(d) && !Double.isInfinite(d) && Math.floor(d) == d && Math.abs(d) <= MAX_SAFE;
-  }
+  static boolean isSafeInteger(double d) { return !Double.isNaN(d) && !Double.isInfinite(d) && Math.floor(d) == d && Math.abs(d) <= MAX_SAFE; }
 
   /** Number.isInteger: any finite integral double, however large. */
-  public static boolean isInteger(double d) {
-    return !Double.isNaN(d) && !Double.isInfinite(d) && Math.floor(d) == d;
-  }
+  public static boolean isInteger(double d) { return !Double.isNaN(d) && !Double.isInfinite(d) && Math.floor(d) == d; }
 
   /** The value as JSON.parse would give it, when it is a JSON number; null for anything else (absent too). */
   public static Double number(JsonElement e) {
@@ -122,30 +113,22 @@ public final class Js {
   }
 
   /** store.mjs: {@code integer(x,min,max) = Number.isSafeInteger(x) && x >= min && x <= max}. */
-  public static boolean integer(JsonElement e, double min, double max) {
+  static boolean integer(JsonElement e, double min, double max) {
     Double d = number(e);
     return d != null && isSafeInteger(d) && d >= min && d <= max;
   }
 
   /** store.mjs: {@code integer(x)} with its defaults, min 0 and max 2^31-1. */
-  public static boolean integer(JsonElement e) {
-    return integer(e, 0, INT32_MAX);
-  }
+  static boolean integer(JsonElement e) { return integer(e, 0, INT32_MAX); }
 
   /** typeof x === 'string'. */
-  public static boolean isString(JsonElement e) {
-    return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString();
-  }
+  static boolean isString(JsonElement e) { return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString(); }
 
   /** typeof x === 'boolean'. */
-  public static boolean isBoolean(JsonElement e) {
-    return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean();
-  }
+  static boolean isBoolean(JsonElement e) { return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean(); }
 
   /** A string value, or null when the JSON value is anything else. */
-  public static String string(JsonElement e) {
-    return isString(e) ? e.getAsString() : null;
-  }
+  static String string(JsonElement e) { return isString(e) ? e.getAsString() : null; }
 
   /**
    * The sign of a JS sort comparator's {@code a - b}: a NaN difference counts as "equal", exactly as
@@ -157,12 +140,10 @@ public final class Js {
   }
 
   /** (n).toLocaleString('en-US') for a whole number: grouping commas, nothing else. Never the host locale. */
-  public static String groupedUs(long n) {
-    return NumberFormat.getIntegerInstance(Locale.US).format(n);
-  }
+  public static String groupedUs(long n) { return NumberFormat.getIntegerInstance(Locale.US).format(n); }
 
   /** JSON.stringify(s) for a string: the quotes, the short escapes, \\u00xx for other controls and lone surrogates. */
-  public static void quote(StringBuilder sb, String s) {
+  static void quote(StringBuilder sb, String s) {
     sb.append('"');
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
@@ -196,8 +177,8 @@ public final class Js {
   }
 
   /** JSON.stringify(s) for a string. */
-  public static String quote(String s) {
-    StringBuilder sb = new StringBuilder(s.length() + 2);
+  static String quote(String s) {
+    var sb = new StringBuilder(s.length() + 2);
     quote(sb, s);
     return sb.toString();
   }
@@ -212,7 +193,7 @@ public final class Js {
     if (d == Double.NEGATIVE_INFINITY) return "-Infinity";
     if (d == 0) return "0"; // -0 prints as 0 too
     if (d < 0) return "-" + numberToString(-d);
-    BigDecimal exact = new BigDecimal(d);
+    var exact = new BigDecimal(d);
     BigDecimal best = null;
     for (int p = 1; p <= 17 && best == null; p++) {
       BigDecimal r = exact.round(new MathContext(p, RoundingMode.HALF_EVEN));

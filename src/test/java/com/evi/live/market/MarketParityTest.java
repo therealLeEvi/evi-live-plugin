@@ -80,7 +80,7 @@ public final class MarketParityTest {
     for (JsonElement e : cases) {
       JsonObject c = e.getAsJsonObject();
       List<HourBucket> list = c.has("slice") ? slices.get(c.get("slice").getAsString()) : buckets(c.getAsJsonArray("buckets"));
-      compareRobust("robust " + c.get("name").getAsString(), c.get("result"), MarketAggregates.robustPrices(list, c.get("hours").getAsInt()));
+      compareRobust("robust " + c.get("name").getAsString(), c.get("result"), ListAggregates.robustPrices(list, c.get("hours").getAsInt()));
       n++;
     }
     return n;
@@ -97,14 +97,14 @@ public final class MarketParityTest {
       Filepath root = MarketTestSupport.tempRoot("evi-market-parity");
       try {
         HourlyArchive archive = new HourlyArchive(root, m -> { });
-        for (HourBucket b : MarketAggregates.readArchive(list, Long.MIN_VALUE, Long.MAX_VALUE))
+        for (HourBucket b : ListAggregates.readArchive(list, Long.MIN_VALUE, Long.MAX_VALUE))
           check(archive.store(b), name + ": the archive refused a fresh hour " + b.ts);
         for (JsonElement a : c.getAsJsonArray("at")) {
           JsonObject at = a.getAsJsonObject();
           long now = at.get("nowMs").getAsLong();
           String where = name + " @" + now;
-          compareRobust(where + " robustPricesAt (list)", at.get("robust"), MarketAggregates.robustPricesAt(list, now));
-          compareTypical(where + " typicalVolumesAt (list)", at.get("typical"), MarketAggregates.typicalVolumesAt(list, now));
+          compareRobust(where + " robustPricesAt (list)", at.get("robust"), ListAggregates.robustPricesAt(list, now));
+          compareTypical(where + " typicalVolumesAt (list)", at.get("typical"), ListAggregates.typicalVolumesAt(list, now));
           MarketAggregates.Readings r = MarketAggregates.build(archive, now);
           compareRobust(where + " build() robust (archive)", at.get("robust"), r.robust);
           compareTypical(where + " build() typical (archive)", at.get("typical"), r.typical);
@@ -116,7 +116,7 @@ public final class MarketParityTest {
           List<Long> wantTs = new ArrayList<>();
           for (JsonElement t : rd.getAsJsonArray("ts")) wantTs.add(t.getAsLong());
           String wantSha = rd.get("linesSha256").getAsString();
-          compareRead(name + " readArchive(" + from + "," + to + ") list", wantTs, wantSha, MarketAggregates.readArchive(list, from, to));
+          compareRead(name + " readArchive(" + from + "," + to + ") list", wantTs, wantSha, ListAggregates.readArchive(list, from, to));
           compareRead(name + " readArchive(" + from + "," + to + ") archive", wantTs, wantSha, archive.read(from, to));
           reads++;
         }
@@ -176,7 +176,7 @@ public final class MarketParityTest {
     for (JsonElement e : cases) {
       JsonObject c = e.getAsJsonObject();
       HourBucket b = c.get("body").isJsonNull() ? null : WikiJson.hour(c.get("body").getAsString());
-      Long got = MarketAggregates.volumeReadingFor(b, c.get("itemId").getAsInt());
+      Long got = ListAggregates.volumeReadingFor(b, c.get("itemId").getAsInt());
       JsonElement want = c.get("result");
       boolean same = want.isJsonNull() ? got == null : got != null && got == want.getAsLong();
       if (!same) diffs.add("volumeReadingFor item " + c.get("itemId") + ": JS " + want + " Java " + got);

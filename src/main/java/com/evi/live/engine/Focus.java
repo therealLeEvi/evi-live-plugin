@@ -1,8 +1,6 @@
 package com.evi.live.engine;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 
 /**
  * The player's trading focus by the item's own buy limit (bridge/suggestions.mjs FOCUSES, resolveFocus, focusAllows):
@@ -13,12 +11,12 @@ public final class Focus {
   private Focus() {}
 
   /** BULK_MIN_LIMIT. */
-  public static final double BULK_MIN_LIMIT = 1000;
+  static final double BULK_MIN_LIMIT = 1000;
   /** FOCUSES, in the JS order. */
-  public static final List<String> FOCUSES = Collections.unmodifiableList(Arrays.asList("any", "bulk", "gear"));
+  static final List<String> FOCUSES = Collections.unmodifiableList(Arrays.asList("any", "bulk", "gear"));
 
   /** The plugin's own setting when it names a focus, otherwise the scanner's stored switch, otherwise "any". */
-  public static String resolveFocus(String requested, String stored) {
+  static String resolveFocus(String requested, String stored) {
     if (requested != null && FOCUSES.contains(requested)) return requested;
     return stored != null && FOCUSES.contains(stored) ? stored : "any";
   }
@@ -27,7 +25,7 @@ public final class Focus {
    * Whether an item with this buy limit fits the focus. An item whose limit is unknown ({@code limit} null or not
    * finite) cannot be placed in either group, so only "any" includes it.
    */
-  public static boolean focusAllows(String focus, Double limit) {
+  static boolean focusAllows(String focus, Double limit) {
     boolean known = limit != null && JsValues.isFinite(limit);
     if ("bulk".equals(focus)) return known && limit >= BULK_MIN_LIMIT;
     if ("gear".equals(focus)) return known && limit > 0 && limit < BULK_MIN_LIMIT;

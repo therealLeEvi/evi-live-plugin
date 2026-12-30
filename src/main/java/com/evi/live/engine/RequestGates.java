@@ -36,9 +36,7 @@ public final class RequestGates {
     if (catalog == null) throw new IllegalArgumentException("the item gates need the item mapping");
     double target = targetDurationMinutes == null ? Double.NaN : targetDurationMinutes;
     return new Sizing.ItemGate() {
-      @Override public boolean membersBlocked(int itemId) {
-        return freeToPlayWorld && catalog.membersOnly(itemId);
-      }
+      @Override public boolean membersBlocked(int itemId) { return freeToPlayWorld && catalog.membersOnly(itemId); }
 
       @Override public boolean focusBlocked(int itemId) {
         if (!focused) return false;
@@ -51,7 +49,7 @@ public final class RequestGates {
         Long limit = catalog.limitFor(itemId);
         if (limit == null) return null; // unknown limit: no constraint
         BuyLimitUsage u = view.buyLimitUsage(itemId);
-        Sizing.Limit l = Sizing.limitFor(limit, u.used, u.windowEndsAt == null ? Double.NaN : u.windowEndsAt, target, now);
+        var l = Sizing.limitFor(limit, u.used, u.windowEndsAt == null ? Double.NaN : u.windowEndsAt, target, now);
         return l == null ? null : l.remaining;
       }
     };

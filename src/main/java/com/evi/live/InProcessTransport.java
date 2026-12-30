@@ -1,11 +1,8 @@
 package com.evi.live;
 
-import com.evi.live.inprocess.Answerer;
-import com.evi.live.inprocess.InProcessEngine;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import lombok.*;
+import com.evi.live.inprocess.*;
+import java.util.concurrent.*;
 import java.util.function.LongSupplier;
 
 /**
@@ -21,6 +18,7 @@ import java.util.function.LongSupplier;
  * <p>The sidebar's other actions (Block, Personal use, Gone, I took this one, Reset profit) do not pass through here: the plugin
  * keeps each one itself (BlockedItems, the plugin journal's marks, SuggestionRecords, the profit reset key; see EviLivePlugin).
  */
+@RequiredArgsConstructor
 final class InProcessTransport implements AnswerSource {
   /** The longest a poll waits for the engine before leaving the sidebar as it is. */
   static final long WAIT_MS = 750;
@@ -40,10 +38,6 @@ final class InProcessTransport implements AnswerSource {
   /** The answer the last {@link #get} returned, written only by the poll thread that called it. */
   private volatile InProcessEngine.Answer used;
 
-  InProcessTransport(Answerer engine, LongSupplier clock) {
-    this.engine = engine;
-    this.clock = clock;
-  }
 
   @Override public String get(String query) {
     String q = query == null ? "" : query;
@@ -63,7 +57,7 @@ final class InProcessTransport implements AnswerSource {
     }
     if (a != null) remember(a, now);
     else {
-      InProcessEngine.Answer prev = last;
+      var prev = last;
       if (prev != null && prev.query.equals(q) && now - lastAt < REUSE_MS) a = prev;
     }
     if (a == null) {
@@ -81,13 +75,9 @@ final class InProcessTransport implements AnswerSource {
     lastAt = at;
   }
 
-  @Override public int lastGetStatus() {
-    return lastStatus;
-  }
+  @Override public int lastGetStatus() { return lastStatus; }
 
   /** The answer the last {@link #get} returned (its price-history line, why there is no body, when the prices were fetched),
    *  or null before any. Read on the same poll thread, right after {@link #get}. */
-  @Override public InProcessEngine.Answer lastAnswer() {
-    return used;
-  }
+  @Override public InProcessEngine.Answer lastAnswer() { return used; }
 }

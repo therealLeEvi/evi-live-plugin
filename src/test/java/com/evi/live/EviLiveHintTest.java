@@ -128,6 +128,22 @@ public class EviLiveHintTest {
     check(fc.chatboxContainer.createdChildren.size() == 1, "Exactly one hint child widget must be created per open prompt");
     String shownBuy = fc.chatboxContainer.createdChildren.get(0).text;
     check(shownBuy.contains("50") && shownBuy.toLowerCase().contains("buy"), "Buy-side hint text must name the suggested buy price: " + shownBuy);
+    // The patient bid (2 Dec 2026): when the card leads with the bid, the hint names the BID, the number the hotkey types;
+    // after "buy now instead" it names the quote again. The engine's buyPrice (50) never moves.
+    Suggestion bidded = EviLiveSuggestionTest.suggestion(1, "buy", 100, 50, 65);
+    bidded.patientBid = new Suggestion.PatientBid();
+    bidded.patientBid.price = 44;
+    bidded.patientBid.quickPrice = 50;
+    cache.set(bidded);
+    hint.update();
+    String shownBid = fc.chatboxContainer.createdChildren.get(0).text;
+    check(shownBid.contains("patient bid 44") && !shownBid.contains("50"), "With a patient bid leading, the hint must name the bid and not the quote: " + shownBid);
+    bidded.buyNow = true;
+    hint.update();
+    String shownNow = fc.chatboxContainer.createdChildren.get(0).text;
+    check(shownNow.contains("buy price 50") && !shownNow.contains("44"), "After 'buy now instead' the hint must name the quote: " + shownNow);
+    cache.set(EviLiveSuggestionTest.suggestion(1, "buy", 100, 50, 65));
+    hint.update();
     check(fc.chatboxTitle.originalY == 7, "Chatbox title must be nudged down exactly once on hint creation");
 
     // Updating again while still open must reuse the same child, not create a second one, and must

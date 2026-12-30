@@ -1,9 +1,7 @@
 package com.evi.live.engine;
 
 import com.evi.live.journal.Js;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.math.RoundingMode;
+import java.math.*;
 import java.util.regex.Pattern;
 
 /**
@@ -31,7 +29,7 @@ public final class JsValues {
    * {@link String#trim} would strip. Every non-ASCII character here is a unicode ESCAPE, never a literal: an invisible
    * literal does not survive a mis-encoded round trip of the file, and nobody reviewing it can see what it is.
    */
-  public static boolean isJsSpace(char c) {
+  static boolean isJsSpace(char c) {
     switch (c) {
       case '\t': case '\u000B': case '\f': case ' ': case '\u00A0': case '\uFEFF':
       case '\n': case '\r': case '\u2028': case '\u2029':
@@ -43,7 +41,7 @@ public final class JsValues {
   }
 
   /** {@code String.prototype.trim}. */
-  public static String trim(String s) {
+  static String trim(String s) {
     int a = 0, b = s.length();
     while (a < b && isJsSpace(s.charAt(a))) a++;
     while (b > a && isJsSpace(s.charAt(b - 1))) b--;
@@ -55,7 +53,7 @@ public final class JsValues {
    * {@code Infinity} with an optional sign, or an unsigned 0x/0o/0b integer, each rounded to the nearest double;
    * anything else NaN.
    */
-  public static double toNumber(String s) {
+  static double toNumber(String s) {
     String t = trim(s);
     if (t.isEmpty()) return 0;
     switch (t) {
@@ -73,14 +71,10 @@ public final class JsValues {
   }
 
   /** {@code Number.isFinite}. */
-  public static boolean isFinite(double d) {
-    return !Double.isNaN(d) && !Double.isInfinite(d);
-  }
+  static boolean isFinite(double d) { return !Double.isNaN(d) && !Double.isInfinite(d); }
 
   /** {@code Number.isInteger}. */
-  public static boolean isInteger(double d) {
-    return isFinite(d) && Math.floor(d) == d;
-  }
+  public static boolean isInteger(double d) { return isFinite(d) && Math.floor(d) == d; }
 
   // 2^63: the first magnitude a long cannot hold.
   private static final double TWO_63 = 0x1p63;
@@ -93,7 +87,7 @@ public final class JsValues {
    * -0 itself. That sign is observable: {@code Math.round(-0.3).toLocaleString('en-US')} is "-0" in the bridge's wording,
    * so a sentence quoting a tiny negative margin says "-0 gp" there and must say it here too ({@link #gp}).
    */
-  public static double jsRound(double x) {
+  static double jsRound(double x) {
     if (Double.isNaN(x) || Double.isInfinite(x)) return x;
     if (x < 0 && x >= -0.5 || (x == 0 && 1 / x < 0)) return -0.0;
     if (Math.abs(x) >= TWO_52) return x;
@@ -107,16 +101,16 @@ public final class JsValues {
    * prints "1.001" there although the double is 1.000499999.... A negative value that rounds to zero keeps its sign
    * ("-0"), and so does -0. NaN is "NaN" and the infinities "∞"/"-∞", as ICU writes them.
    */
-  public static String localeUs(double x) {
+  static String localeUs(double x) {
     if (Double.isNaN(x)) return "NaN";
     if (Double.isInfinite(x)) return x > 0 ? "∞" : "-∞";
     boolean negative = x < 0 || (x == 0 && 1 / x < 0);
-    BigDecimal shortest = new BigDecimal(Js.numberToString(Math.abs(x)));
+    var shortest = new BigDecimal(Js.numberToString(Math.abs(x)));
     BigDecimal r = shortest.setScale(3, RoundingMode.HALF_UP).stripTrailingZeros();
     String plain = r.signum() == 0 ? "0" : r.toPlainString();
     int dot = plain.indexOf('.');
     String whole = dot < 0 ? plain : plain.substring(0, dot), fraction = dot < 0 ? "" : plain.substring(dot);
-    StringBuilder sb = new StringBuilder(negative ? "-" : "");
+    var sb = new StringBuilder(negative ? "-" : "");
     for (int i = 0; i < whole.length(); i++) {
       if (i > 0 && (whole.length() - i) % 3 == 0) sb.append(',');
       sb.append(whole.charAt(i));
@@ -125,9 +119,7 @@ public final class JsValues {
   }
 
   /** {@code Math.round(n).toLocaleString('en-US')}: the bridge's {@code gp(n)} helper, "-0" included. */
-  public static String gp(double n) {
-    return localeUs(jsRound(n));
-  }
+  public static String gp(double n) { return localeUs(jsRound(n)); }
 
   /**
    * {@code (x).toFixed(digits)} exactly as JavaScript has it (Number.prototype.toFixed): rounded on the number's EXACT
@@ -137,25 +129,23 @@ public final class JsValues {
    * {@code String(x)} is returned, as the spec says. Never {@code String.format}, which rounds the shortest decimal form
    * and follows the host locale (a Dutch install prints "0,1").
    */
-  public static String toFixed(double x, int digits) {
+  static String toFixed(double x, int digits) {
     if (Double.isNaN(x)) return "NaN";
     if (Math.abs(x) >= 1e21 || Double.isInfinite(x)) return Js.numberToString(x);
     boolean negative = x < 0;
-    BigDecimal r = new BigDecimal(Math.abs(x)).setScale(digits, RoundingMode.HALF_UP);
+    var r = new BigDecimal(Math.abs(x)).setScale(digits, RoundingMode.HALF_UP);
     return (negative ? "-" : "") + r.toPlainString();
   }
 
   /** {@code `${n}`}: a number interpolated into a template (ECMAScript Number::toString; -0 prints "0"). */
-  public static String text(double n) {
-    return Js.numberToString(n);
-  }
+  static String text(double n) { return Js.numberToString(n); }
 
   /**
    * An integral JS number as a long: a quantity the JS engine computed with {@code Math.floor}/{@code Math.max}.
    * Throws (ArithmeticException) for NaN, a fraction, an infinity or anything past what a long holds -- never wraps
    * round to the other sign or saturates, the same refusal {@code journal.Js.round} makes.
    */
-  public static long exactLong(double d) {
+  static long exactLong(double d) {
     if (Double.isNaN(d) || d >= TWO_63 || d < -TWO_63 || Math.floor(d) != d)
       throw new ArithmeticException("quantity " + d + " is not a whole number a long can hold");
     return (long) d;

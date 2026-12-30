@@ -78,8 +78,8 @@ public final class ReleaseListingTest {
     String gradle = TestFiles.text(project.joinSegment("build.gradle"));
     Matcher v = Pattern.compile("(?m)^version = '([^']+)'").matcher(gradle);
     check(v.find(), "build.gradle has no version line");
-    check("4.0.1".equals(v.group(1)) && v.group(1).equals(props.getProperty("version")) && v.group(1).equals(WikiPriceClient.VERSION),
-      "ONE version, 4.0.1: build.gradle " + v.group(1) + ", listing " + props.getProperty("version") + ", User-Agent " + WikiPriceClient.VERSION);
+    check("4.1.0".equals(v.group(1)) && v.group(1).equals(props.getProperty("version")) && v.group(1).equals(WikiPriceClient.VERSION),
+      "ONE version, 4.1.0: build.gradle " + v.group(1) + ", listing " + props.getProperty("version") + ", User-Agent " + WikiPriceClient.VERSION);
     Matcher pin = Pattern.compile("def runeLiteVersion = '([^']+)'").matcher(gradle);
     check(pin.find() && pin.group(1).matches("\\d+\\.\\d+\\.\\d+"), "build.gradle pins an exact RuneLite release (match plugin-hub/runelite.version at release)");
   }
@@ -114,15 +114,13 @@ public final class ReleaseListingTest {
   static void migration() throws Exception {
     ConfigManager cm = EviLiveRiskSkipTest.realConfigManager(new net.runelite.client.eventbus.EventBus());
     // What an existing profile holds: the old default focus (RuneLite wrote it on first load), a chosen ~1 hour forecast under
-    // the old key, and the import switched on.
+    // the old key.
     cm.setConfiguration("evilive", "suggestionFocus", "SAME_AS_SCANNER");
     cm.setConfiguration("evilive", "forecastHorizon", "ONE_HOUR");
-    cm.setConfiguration("evilive", "importBridgeHistory", "true");
     EviLiveConfig real = cm.getConfig(EviLiveConfig.class);
     cm.setDefaultConfiguration(real, false); // what RuneLite's PluginManager does when the plugin is loaded
     check("ALL_ITEMS".equals(cm.getConfiguration("evilive", "suggestionFocus")) && real.suggestionFocus() == SuggestionFocus.ALL_ITEMS,
       "a stored SAME_AS_SCANNER becomes All items when the defaults load: " + cm.getConfiguration("evilive", "suggestionFocus"));
-    check(real.importBridgeHistory() && "true".equals(cm.getConfiguration("evilive", "importBridgeHistory")), "the import's stored choice survives its rename");
     check(real.exitRiskCheck() == ForecastHorizon.OFF, "the Exit-risk check starts at Off on its new key");
     check("ONE_HOUR".equals(cm.getConfiguration("evilive", "forecastHorizon")), "the old key is left alone (nothing declares or reads it)");
     // A chosen Gear is kept, and loading the defaults again changes nothing.

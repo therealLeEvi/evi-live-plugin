@@ -1,7 +1,6 @@
 package com.evi.live.market;
 
-import java.util.Collections;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Everything the price-data layer knows at one moment, published as ONE immutable object (a volatile reference in
@@ -9,7 +8,7 @@ import java.util.Map;
  * network. The plugin's own engine reads it (com.evi.live.inprocess).
  */
 public final class MarketSnapshot {
-  public static final MarketSnapshot EMPTY = new MarketSnapshot(null, null, 0, null, null, 0, 0, 0, 0, Long.MIN_VALUE, true, 0, 0);
+  static final MarketSnapshot EMPTY = new MarketSnapshot(null, null, 0, null, null, 0, 0, 0, 0, Long.MIN_VALUE, true, 0, 0);
 
   /** The item list, or null before the first mapping arrived (from the Wiki or the disk cache). */
   public final ItemCatalog catalog;
@@ -25,8 +24,7 @@ public final class MarketSnapshot {
   public final Map<Integer, MarketAggregates.StretchBasis> stretch;
   /** The patient-price basis (engine/Patience), from the same build; empty before the first. */
   public final Map<Integer, MarketAggregates.PatienceBasis> patience;
-  public final int robustHours;
-  public final int typicalHours;
+  public final int robustHours, typicalHours;
   public final long readingsBuiltAtMs;
   /** Hours stored (or answered empty, which needs no fetch) inside the backfill window, and the window's size. */
   public final int hoursStored;
@@ -34,8 +32,7 @@ public final class MarketSnapshot {
    * Hours of the window the Wiki would not give this session ({@value PriceDataService#HOUR_TRIES} failures in a row):
    * set aside for 30 minutes (PriceDataService.SKIP_RETRY_MS), then asked for again. Absent, but NOT still being fetched -- see {@link #catchingUp}.
    */
-  public final int hoursUnavailable;
-  public final int windowHours;
+  public final int hoursUnavailable, windowHours;
   /**
    * True while hours of the window are still to be FETCHED this session ({@code hoursStored + hoursUnavailable <
    * windowHours}). An hour given up is not "still coming", so it cannot hold this true for the two weeks it takes to

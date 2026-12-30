@@ -171,8 +171,6 @@ public final class TradeLogExportTest {
     AtomicLong c1 = new AtomicLong(), c2 = new AtomicLong();
     PluginJournal j1 = PluginJournalTest.journal(root, c1, () -> false);
     PluginJournal j2 = PluginJournalTest.journal(root, c2, () -> false);
-    j1.characterName(PluginJournalTest.A, CHARACTER);
-    j2.characterName(PluginJournalTest.B, CHARACTER + " Two");
     PluginJournalTest.Client a = PluginJournalTest.streamA(), b = PluginJournalTest.streamB();
     Store ref = new Store(r -> { });
     PluginJournalTest.feed(a, 0, a.packets.size(), j1, c1, ref);

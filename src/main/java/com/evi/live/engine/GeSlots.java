@@ -1,13 +1,9 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.Offer;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import static com.evi.live.Texts.text;
+import lombok.*;
+import com.evi.live.journal.*;
+import java.util.*;
 
 /**
  * The eight Grand Exchange slots (bridge/suggestions.mjs slotCapacity, slotExposure, slotNote). Pure.
@@ -22,23 +18,16 @@ public final class GeSlots {
   private GeSlots() {}
 
   /** GE_SLOTS. */
-  public static final int GE_SLOTS = 8;
+  static final int GE_SLOTS = 8;
 
   /** slotCapacity's answer. {@code free}/{@code collectable} are null when the plugin sent no usable count. */
-  public static final class Capacity {
-    public final Integer free;
-    public final Integer collectable;
+  @RequiredArgsConstructor
+  static final class Capacity {
+    final Integer free, collectable;
     /** Every slot occupied and none holds a finished offer: nothing can be placed. */
-    public final boolean full;
+    final boolean full;
     /** Every slot occupied, but collecting one is a click away: ranking continues with a note. */
-    public final boolean tight;
-
-    public Capacity(Integer free, Integer collectable, boolean full, boolean tight) {
-      this.free = free;
-      this.collectable = collectable;
-      this.full = full;
-      this.tight = tight;
-    }
+    final boolean tight;
   }
 
   /** A raw query value as a slot count: a whole number from 0 to 8 as {@code Number()} reads it, else null. */
@@ -49,7 +38,7 @@ public final class GeSlots {
   }
 
   /** slotCapacity, from the two raw counts the plugin sends (null when absent). Unknown never invents a constraint. */
-  public static Capacity slotCapacity(String freeRaw, String collectableRaw) {
+  static Capacity slotCapacity(String freeRaw, String collectableRaw) {
     Integer free = count(freeRaw), collectable = count(collectableRaw);
     boolean freeZero = free != null && free == 0;
     boolean full = freeZero && collectable != null && collectable == 0;
@@ -57,21 +46,21 @@ public final class GeSlots {
   }
 
   /** One sentence for a tight GE, or null when there is nothing to say. */
-  public static String slotNote(Capacity capacity) {
+  static String slotNote(Capacity capacity) {
     if (capacity == null || !capacity.tight) return null;
     Integer n = capacity.collectable;
     return n != null && n > 0
-      ? "All " + GE_SLOTS + " GE slots are in use, but " + n + " finished offer" + (n == 1 ? "" : "s") + " can be collected to free one."
-      : "All " + GE_SLOTS + " GE slots are in use -- you will need to collect or cancel an offer before placing this.";
+      ? "All GE slots are in use, but " + n + " finished offer" + (n == 1 ? "" : "s") + " can be collected to free one."
+      : text("all-ge-slots");
   }
 
   /** slotExposure's answer. */
-  public static final class Exposure {
+  static final class Exposure {
     /** Every item the account is committed to, held or being bought, in the JS Set's insertion order. */
-    public final Set<Integer> exposure;
+    final Set<Integer> exposure;
     /** Held stock with no slot of its own, in first-seen order. */
-    public final List<Integer> owedItems;
-    public final int sellSlotsOwed;
+    final List<Integer> owedItems;
+    final int sellSlotsOwed;
 
     Exposure(Set<Integer> exposure, List<Integer> owedItems) {
       this.exposure = Collections.unmodifiableSet(exposure);
@@ -81,9 +70,7 @@ public final class GeSlots {
   }
 
   /** server.mjs's {@code ownedBy}: a real account, and this record is that account's. */
-  static boolean ownedBy(String account, String recordAccount) {
-    return account != null && !account.isEmpty() && account.equals(recordAccount);
-  }
+  static boolean ownedBy(String account, String recordAccount) { return account != null && !account.isEmpty() && account.equals(recordAccount); }
 
   /**
    * slotExposure for ONE account: what it is committed to (open positions and offers buying), and how many sells

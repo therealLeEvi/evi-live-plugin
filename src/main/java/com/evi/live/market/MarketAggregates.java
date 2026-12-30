@@ -1,14 +1,8 @@
 package com.evi.live.market;
 
+import lombok.*;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.NavigableSet;
-import java.util.TreeMap;
+import java.util.*;
 
 /**
  * The engine's readings of the hourly archive, PORTED WITH PARITY from the bridge:
@@ -45,37 +39,25 @@ public final class MarketAggregates {
   private MarketAggregates() {}
 
   public static final int ROBUST_PRICE_HOURS = 336;
-  public static final int MIN_ROBUST_HOURS = 6;
-  public static final int TYPICAL_VOLUME_HOURS = 168;
-  public static final int MIN_TYPICAL_VOLUME_HOURS = 24;
+  static final int MIN_ROBUST_HOURS = 6;
+  static final int TYPICAL_VOLUME_HOURS = 168;
+  static final int MIN_TYPICAL_VOLUME_HOURS = 24;
   static final long HOUR = 3600;
 
   /** An item's steady price: the median hourly average a buyer paid ({@code high}) and a seller got ({@code low}). */
+  @RequiredArgsConstructor
   public static final class RobustPrice {
-    public final long high;
-    public final long low;
+    public final long high, low;
 
-    RobustPrice(long high, long low) {
-      this.high = high;
-      this.low = low;
-    }
 
     /** One item's steady price as the market tier reads it ({@code options.rankPrices[id]}), for a caller outside this package. */
-    public static RobustPrice of(long high, long low) {
-      return new RobustPrice(high, low);
-    }
+    public static RobustPrice of(long high, long low) { return new RobustPrice(high, low); }
 
-    @Override public boolean equals(Object o) {
-      return o instanceof RobustPrice && ((RobustPrice) o).high == high && ((RobustPrice) o).low == low;
-    }
+    @Override public boolean equals(Object o) { return o instanceof RobustPrice && ((RobustPrice) o).high == high && ((RobustPrice) o).low == low; }
 
-    @Override public int hashCode() {
-      return Long.hashCode(high) * 31 + Long.hashCode(low);
-    }
+    @Override public int hashCode() { return Long.hashCode(high) * 31 + Long.hashCode(low); }
 
-    @Override public String toString() {
-      return "{high:" + high + ",low:" + low + "}";
-    }
+    @Override public String toString() { return "{high:" + high + ",low:" + low + "}"; }
   }
 
   /**
@@ -83,18 +65,13 @@ public final class MarketAggregates {
    * lows) and its typical daily move ({@code move}, the upper median of |ln(low_t / low_(t-24h))|), for the stretched-price
    * WARNING (engine/Stretch). Only items with enough of both, and a move above 0, have one.
    */
+  @RequiredArgsConstructor
   public static final class StretchBasis {
     public final long level;
     public final double move;
 
-    public StretchBasis(long level, double move) {
-      this.level = level;
-      this.move = move;
-    }
 
-    @Override public String toString() {
-      return "{level:" + level + ",move:" + move + "}";
-    }
+    @Override public String toString() { return "{level:" + level + ",move:" + move + "}"; }
   }
 
   /**
@@ -103,18 +80,13 @@ public final class MarketAggregates {
    * hours, counting hours where buyers paid at all), and how many such hours it rests on. For the patient price on a
    * holding below break-even (engine/Patience). Only items with enough priced hours and trade, at or above the floor, have one.
    */
+  @RequiredArgsConstructor
   public static final class PatienceBasis {
     public final long typicalHigh;
     public final int hours;
 
-    public PatienceBasis(long typicalHigh, int hours) {
-      this.typicalHigh = typicalHigh;
-      this.hours = hours;
-    }
 
-    @Override public String toString() {
-      return "{typicalHigh:" + typicalHigh + ",hours:" + hours + "}";
-    }
+    @Override public String toString() { return "{typicalHigh:" + typicalHigh + ",hours:" + hours + "}"; }
   }
 
   /** patience.mjs's constants for the basis (the measured ones, PATIENCE-BAR-2026-10-23; not to be tuned against results). */
@@ -130,7 +102,7 @@ public final class MarketAggregates {
   static final long DAY = 86400;
 
   /** The answers of one {@link #build}: what the engine reads, and how many archived hours they came from. */
-  public static final class Readings {
+  static final class Readings {
     /** Robust prices by item id; empty (never null) when there is nothing, as robustPricesCached serves it. */
     public final Map<Integer, RobustPrice> robust;
     /** Typical hourly volume by item id (only values above 0). */
@@ -140,8 +112,7 @@ public final class MarketAggregates {
     /** The patient-price basis by item id (server.mjs {@code patienceBasisCached}); empty (never null) for nothing. */
     public final Map<Integer, PatienceBasis> patience;
     /** Hour files read into the robust window, and into the typical window. */
-    public final int robustHours;
-    public final int typicalHours;
+    public final int robustHours, typicalHours;
 
     Readings(Map<Integer, RobustPrice> robust, Map<Integer, Long> typical, Map<Integer, StretchBasis> stretch,
              Map<Integer, PatienceBasis> patience, int robustHours, int typicalHours) {
@@ -161,9 +132,7 @@ public final class MarketAggregates {
     long[] a;
     int n;
 
-    LongList(int capacity) {
-      a = new long[Math.max(1, capacity)];
-    }
+    LongList(int capacity) { a = new long[Math.max(1, capacity)]; }
 
     void add(long v) {
       if (n == a.length) a = Arrays.copyOf(a, a.length * 2);
@@ -187,9 +156,7 @@ public final class MarketAggregates {
     int[] ids = new int[4096];
     int size;
 
-    Slots() {
-      Arrays.fill(keys, -1);
-    }
+    Slots() { Arrays.fill(keys, -1); }
 
     /** The id's slot, adding it when new. Ids are never negative (-1 marks an empty cell). */
     int slot(int id) {
@@ -228,6 +195,7 @@ public final class MarketAggregates {
   }
 
   /** robustPrices' loop: prices above 0 per side, for buckets with ts > cut (strict). */
+  @RequiredArgsConstructor
   static final class RobustAcc {
     final long cut;
     final int capacity;
@@ -235,10 +203,6 @@ public final class MarketAggregates {
     LongList[] highs = new LongList[4096];
     LongList[] lows = new LongList[4096];
 
-    RobustAcc(long cut, int capacity) {
-      this.cut = cut;
-      this.capacity = capacity;
-    }
 
     boolean add(HourBucket b) {
       if (b == null || !(b.ts > cut)) return false;
@@ -272,15 +236,13 @@ public final class MarketAggregates {
   }
 
   /** typicalVolumesCached's loop: every listed row's two volumes (a missing one is 0), each side kept separately. */
+  @RequiredArgsConstructor
   static final class TypicalAcc {
     final int capacity;
     final Slots slots = new Slots();
     LongList[] highs = new LongList[4096];
     LongList[] lows = new LongList[4096];
 
-    TypicalAcc(int capacity) {
-      this.capacity = capacity;
-    }
 
     void add(HourBucket b) {
       for (int i = 0; i < b.size(); i++) {
@@ -316,6 +278,7 @@ public final class MarketAggregates {
    * stretchBasis's loop: each item's hourly lows above 0 with their hour, for buckets with ts > cut (strict). The archive
    * holds one bucket per hour, so the "last bucket per ts wins" of the JS map is the only bucket.
    */
+  @RequiredArgsConstructor
   static final class StretchAcc {
     final long cut;
     final int capacity;
@@ -323,10 +286,6 @@ public final class MarketAggregates {
     LongList[] ts = new LongList[4096];
     LongList[] lows = new LongList[4096];
 
-    StretchAcc(long cut, int capacity) {
-      this.cut = cut;
-      this.capacity = capacity;
-    }
 
     void add(HourBucket b) {
       if (b == null || !(b.ts > cut)) return;
@@ -353,12 +312,12 @@ public final class MarketAggregates {
       for (int s = 0; s < slots.size; s++) {
         LongList t = ts[s], l = lows[s];
         if (t == null || l.n < MIN_STRETCH_HOURS) continue;
-        Map<Long, Long> byTs = new java.util.HashMap<>(l.n * 2);
+        Map<Long, Long> byTs = new HashMap<>(l.n * 2);
         for (int k = 0; k < l.n; k++) byTs.put(t.a[k], l.a[k]);
         if (byTs.size() < MIN_STRETCH_HOURS) continue;
         double[] moves = new double[byTs.size()];
         int m = 0;
-        for (Map.Entry<Long, Long> e : byTs.entrySet()) {
+        for (var e : byTs.entrySet()) {
           Long before = byTs.get(e.getKey() - DAY);
           if (before != null && before > 0) moves[m++] = Math.abs(StrictMath.log((double) e.getValue() / before));
         }
@@ -366,7 +325,7 @@ public final class MarketAggregates {
         Arrays.sort(moves, 0, m);
         double move = moves[m / 2];
         if (!(move > 0)) continue;
-        LongList levels = new LongList(byTs.size());
+        var levels = new LongList(byTs.size());
         for (long v : byTs.values()) levels.add(v);
         out.put(slots.ids[s], new StretchBasis(levels.upperMedian(), move));
       }
@@ -379,6 +338,7 @@ public final class MarketAggregates {
    * 0), and the units traded on both sides, for buckets with ts > cut (strict). One bucket per hour in the archive, so the
    * JS map's "last bucket per ts wins" is the only bucket.
    */
+  @RequiredArgsConstructor
   static final class PatienceAcc {
     final long cut;
     final Slots slots = new Slots();
@@ -386,9 +346,6 @@ public final class MarketAggregates {
     long[] units = new long[4096];
     boolean[] seen = new boolean[4096];
 
-    PatienceAcc(long cut) {
-      this.cut = cut;
-    }
 
     void add(HourBucket b) {
       if (b == null || !(b.ts > cut)) return;
@@ -427,96 +384,6 @@ public final class MarketAggregates {
     }
   }
 
-  // ------------------------------------------------------------------------------------- list-based ports
-
-  /**
-   * suggestions.mjs {@code robustPrices(hourlyBuckets, hours)}: null for no buckets or no qualifying item. The newest
-   * ts is {@code max(0, every ts)}, and only buckets with {@code ts > newest - hours*3600} count.
-   */
-  public static Map<Integer, RobustPrice> robustPrices(List<HourBucket> buckets, int hours) {
-    if (buckets == null || buckets.isEmpty()) return null;
-    long newest = 0;
-    for (HourBucket b : buckets) if (b != null) newest = Math.max(newest, b.ts);
-    RobustAcc acc = new RobustAcc(newest - hours * HOUR, buckets.size());
-    for (HourBucket b : buckets) acc.add(b);
-    return acc.result();
-  }
-
-  /** priceArchive.mjs {@code readArchive} over buckets already in memory: ts in [from, to], the LAST per ts wins, oldest first. */
-  public static List<HourBucket> readArchive(List<HourBucket> buckets, long fromTs, long toTs) {
-    Map<Long, HourBucket> byTs = new LinkedHashMap<>();
-    for (HourBucket b : buckets) if (b.ts >= fromTs && b.ts <= toTs) byTs.put(b.ts, b);
-    List<HourBucket> out = new ArrayList<>(byTs.values());
-    out.sort((x, y) -> Long.compare(x.ts, y.ts));
-    return out;
-  }
-
-  /** server.mjs {@code robustPricesCached}'s build, at {@code nowMs}: never null (nothing is an empty map). */
-  public static Map<Integer, RobustPrice> robustPricesAt(List<HourBucket> archive, long nowMs) {
-    Map<Integer, RobustPrice> p = robustPrices(readArchive(archive, Math.floorDiv(nowMs, 1000) - ROBUST_PRICE_HOURS * HOUR, Long.MAX_VALUE),
-      ROBUST_PRICE_HOURS);
-    return p == null ? new TreeMap<>() : p;
-  }
-
-  /**
-   * stretch.mjs {@code stretchBasis(hourlyBuckets, hours)}: never null. The newest ts is {@code max(0, every ts)}, and only
-   * buckets with {@code ts > newest - hours*3600} count, as in {@link #robustPrices}.
-   */
-  public static Map<Integer, StretchBasis> stretchBasis(List<HourBucket> buckets, int hours) {
-    if (buckets == null || buckets.isEmpty()) return new TreeMap<>();
-    long newest = 0;
-    for (HourBucket b : buckets) if (b != null) newest = Math.max(newest, b.ts);
-    StretchAcc acc = new StretchAcc(newest - hours * HOUR, buckets.size());
-    for (HourBucket b : buckets) acc.add(b);
-    return acc.result();
-  }
-
-  /** server.mjs {@code stretchBasisCached}'s build, at {@code nowMs}: never null (nothing is an empty map). */
-  public static Map<Integer, StretchBasis> stretchBasisAt(List<HourBucket> archive, long nowMs) {
-    return stretchBasis(readArchive(archive, Math.floorDiv(nowMs, 1000) - STRETCH_HOURS * HOUR, Long.MAX_VALUE), STRETCH_HOURS);
-  }
-
-  /**
-   * patience.mjs {@code patienceBasis(hourlyBuckets, hours)}: never null. The newest ts is {@code max(0, every ts)}, and only
-   * buckets with {@code ts > newest - hours*3600} count.
-   */
-  public static Map<Integer, PatienceBasis> patienceBasis(List<HourBucket> buckets, int hours) {
-    if (buckets == null || buckets.isEmpty()) return new TreeMap<>();
-    long newest = 0;
-    for (HourBucket b : buckets) if (b != null) newest = Math.max(newest, b.ts);
-    PatienceAcc acc = new PatienceAcc(newest - hours * HOUR);
-    for (HourBucket b : buckets) acc.add(b);
-    return acc.result();
-  }
-
-  /**
-   * server.mjs {@code patienceBasisCached}'s build, at {@code nowMs}: never null. It reads back TWO windows (48 hours) so the
-   * newest 24 STORED hours are inside the read whatever the Wiki's lag; the basis then keeps only those 24.
-   */
-  public static Map<Integer, PatienceBasis> patienceBasisAt(List<HourBucket> archive, long nowMs) {
-    return patienceBasis(readArchive(archive, Math.floorDiv(nowMs, 1000) - 2L * PATIENCE_HOURS * HOUR, Long.MAX_VALUE), PATIENCE_HOURS);
-  }
-
-  /** server.mjs {@code typicalVolumesCached}'s build, at {@code nowMs}. */
-  public static Map<Integer, Long> typicalVolumesAt(List<HourBucket> archive, long nowMs) {
-    List<HourBucket> window = readArchive(archive, Math.floorDiv(nowMs, 1000) - TYPICAL_VOLUME_HOURS * HOUR, Long.MAX_VALUE);
-    TypicalAcc acc = new TypicalAcc(window.size());
-    for (HourBucket b : window) acc.add(b);
-    return acc.result();
-  }
-
-  /**
-   * suggestions.mjs {@code volumeReadingFor}: how much traded in the latest hour, for SIZING. Null -- no reading,
-   * constrains nothing -- when there is no hour or the item is ABSENT from it; otherwise the thinner side, where a
-   * listed zero is a measured 0 and must constrain.
-   */
-  public static Long volumeReadingFor(HourBucket latestHour, int itemId) {
-    if (latestHour == null) return null;
-    int i = latestHour.indexOf(itemId);
-    if (i < 0) return null;
-    return Math.min(latestHour.highVolume(i), latestHour.lowVolume(i));
-  }
-
   // ------------------------------------------------------------------------------------- production path
 
   /**
@@ -535,7 +402,7 @@ public final class MarketAggregates {
     RobustAcc robust = null;
     StretchAcc stretch = null; // the same window as the robust prices (STRETCH_HOURS == ROBUST_PRICE_HOURS), read in the same pass
     PatienceAcc patience = null; // its window is set by the newest readable hour inside the 48-hour read, as patienceBasisAt's
-    TypicalAcc typical = new TypicalAcc(hours.tailSet(typicalFrom, true).size());
+    var typical = new TypicalAcc(hours.tailSet(typicalFrom, true).size());
     int robustHours = 0, typicalHours = 0;
     for (Long ts : hours.descendingSet()) {
       HourBucket b = archive.read(ts);

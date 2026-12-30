@@ -106,19 +106,19 @@ public final class AdviceVectorsTest {
     same(t, "THIN_RECURRENCE", ThinMarket.THIN_RECURRENCE);
     same(t, "THIN_CADENCE", ThinMarket.THIN_CADENCE);
     JsonObject crash = c.getAsJsonObject("crashWatch").getAsJsonObject("CRASH");
-    same(crash, "z", CrashWatch.Z);
-    same(crash, "minDrop", CrashWatch.MIN_DROP);
-    same(crash, "volRatio", CrashWatch.VOL_RATIO);
-    same(crash, "windowMinutes", CrashWatch.WINDOW_MINUTES);
+    same(crash, "z", CrashDetection.Z);
+    same(crash, "minDrop", CrashDetection.MIN_DROP);
+    same(crash, "volRatio", CrashDetection.VOL_RATIO);
+    same(crash, "windowMinutes", CrashDetection.WINDOW_MINUTES);
     JsonObject m = c.getAsJsonObject("crashWatch").getAsJsonObject("CRASH_MEASURED");
-    check(CrashWatch.MEASURED_ON.equals(m.get("measuredOn").getAsString()), "measuredOn");
-    same(m, "days", CrashWatch.MEASURED_DAYS);
-    same(m, "stillDownAfterHour", CrashWatch.STILL_DOWN_AFTER_HOUR);
+    check(CrashDetection.MEASURED_ON.equals(m.get("measuredOn").getAsString()), "measuredOn");
+    same(m, "days", CrashDetection.MEASURED_DAYS);
+    same(m, "stillDownAfterHour", CrashDetection.STILL_DOWN_AFTER_HOUR);
     JsonArray bands = m.getAsJsonArray("bands");
-    check(bands.size() == CrashWatch.BANDS.size(), "crash bands");
+    check(bands.size() == CrashDetection.BANDS.size(), "crash bands");
     for (int i = 0; i < bands.size(); i++) {
       JsonObject b = bands.get(i).getAsJsonObject();
-      CrashWatch.Band j = CrashWatch.BANDS.get(i);
+      CrashDetection.Band j = CrashDetection.BANDS.get(i);
       check(j.label.equals(b.get("label").getAsString()) && j.n == b.get("n").getAsInt() && j.back == b.get("back").getAsDouble()
         && j.lower == b.get("lower").getAsDouble() && (b.get("max").isJsonNull() ? Double.isInfinite(j.max) : j.max == b.get("max").getAsDouble()), "crash band " + i);
     }
@@ -256,13 +256,13 @@ public final class AdviceVectorsTest {
       num(field(e, "samples")));
   }
 
-  private static CrashWatch.Baseline baseline(JsonElement v) {
-    return new CrashWatch.Baseline(new CrashWatch.Side(num(field(field(v, "hi"), "base")), num(field(field(v, "hi"), "sd"))),
-      new CrashWatch.Side(num(field(field(v, "lo"), "base")), num(field(field(v, "lo"), "sd"))), num(field(v, "hourlyUnits")));
+  private static CrashDetection.Baseline baseline(JsonElement v) {
+    return new CrashDetection.Baseline(new CrashDetection.Side(num(field(field(v, "hi"), "base")), num(field(field(v, "hi"), "sd"))),
+      new CrashDetection.Side(num(field(field(v, "lo"), "base")), num(field(field(v, "lo"), "sd"))), num(field(v, "hourlyUnits")));
   }
 
-  private static CrashWatch.Crash crash(JsonElement c) {
-    return new CrashWatch.Crash(intOf(field(c, "itemId")), num(field(c, "hi")), num(field(c, "lo")), num(field(c, "baseHi")), num(field(c, "baseLo")),
+  private static CrashDetection.Crash crash(JsonElement c) {
+    return new CrashDetection.Crash(intOf(field(c, "itemId")), num(field(c, "hi")), num(field(c, "lo")), num(field(c, "baseHi")), num(field(c, "baseLo")),
       num(field(c, "drop")), num(field(c, "units")), num(field(c, "normalPerHour")));
   }
 
@@ -334,7 +334,7 @@ public final class AdviceVectorsTest {
       }
       case "buildBaselines": {
         JsonArray out = new JsonArray();
-        for (Map.Entry<Integer, CrashWatch.Baseline> e : CrashWatch.buildBaselines(buckets(arg(a, 0)), num(arg(a, 1))).entrySet()) {
+        for (Map.Entry<Integer, CrashDetection.Baseline> e : CrashDetection.buildBaselines(buckets(arg(a, 0)), num(arg(a, 1))).entrySet()) {
           JsonArray kv = new JsonArray();
           kv.add(number(e.getKey()));
           kv.add(baselineJson(e.getValue()));
@@ -343,30 +343,30 @@ public final class AdviceVectorsTest {
         return out;
       }
       case "detectCrashes": {
-        Map<Integer, CrashWatch.Baseline> base = new LinkedHashMap<>();
+        Map<Integer, CrashDetection.Baseline> base = new LinkedHashMap<>();
         for (JsonElement p : arg(a, 0).getAsJsonObject().getAsJsonArray("$map")) base.put(intOf(p.getAsJsonArray().get(0)), baseline(p.getAsJsonArray().get(1)));
         JsonElement rules = arg(a, 2);
-        List<CrashWatch.Crash> found = isUndefined(rules) ? CrashWatch.detectCrashes(base, buckets(arg(a, 1)))
-          : CrashWatch.detectCrashes(base, buckets(arg(a, 1)), new CrashWatch.Rules(num(field(rules, "z")), num(field(rules, "minDrop")), num(field(rules, "volRatio")),
+        List<CrashDetection.Crash> found = isUndefined(rules) ? CrashDetection.detectCrashes(base, buckets(arg(a, 1)))
+          : CrashDetection.detectCrashes(base, buckets(arg(a, 1)), new CrashDetection.Rules(num(field(rules, "z")), num(field(rules, "minDrop")), num(field(rules, "volRatio")),
             num(field(rules, "windowMinutes"))));
         JsonArray out = new JsonArray();
-        for (CrashWatch.Crash c : found) out.add(crashJson(c));
+        for (CrashDetection.Crash c : found) out.add(crashJson(c));
         return out;
       }
       case "crashMessage": {
         JsonElement o = arg(a, 1);
-        return text(CrashWatch.crashMessage(crash(arg(a, 0)), str(field(o, "name")), str(field(o, "mine"))));
+        return text(CrashDetection.crashMessage(crash(arg(a, 0)), str(field(o, "name")), str(field(o, "mine"))));
       }
       case "crashNote": {
         JsonElement o = arg(a, 1);
-        CrashWatch.Note n = CrashWatch.crashNote(crash(arg(a, 0)), str(field(o, "name")), str(field(o, "mine")));
+        CrashDetection.Note n = CrashDetection.crashNote(crash(arg(a, 0)), str(field(o, "name")), str(field(o, "mine")));
         JsonObject j = new JsonObject();
         j.add("message", text(n.message));
         j.add("detail", text(n.detail));
         return j;
       }
       case "measuredBandFor": {
-        CrashWatch.Band b = CrashWatch.measuredBandFor(num(arg(a, 0)));
+        CrashDetection.Band b = CrashDetection.measuredBandFor(num(arg(a, 0)));
         return b == null ? JsonNull.INSTANCE : new JsonPrimitive(b.label);
       }
       case "relistAdvice": {
@@ -461,7 +461,7 @@ public final class AdviceVectorsTest {
         return j;
       }
       case "predictedFillMinutes":
-        return number(FillModel.predictedFillMinutes(num(arg(a, 0)), volume(arg(a, 1))));
+        return number(PortedOnly.predictedFillMinutes(num(arg(a, 0)), volume(arg(a, 1))));
       default:
         throw new AssertionError("no Java port wired for " + fn);
     }
@@ -490,7 +490,7 @@ public final class AdviceVectorsTest {
     return j;
   }
 
-  private static JsonElement baselineJson(CrashWatch.Baseline b) {
+  private static JsonElement baselineJson(CrashDetection.Baseline b) {
     JsonObject j = new JsonObject(), hi = new JsonObject(), lo = new JsonObject();
     hi.add("base", number(b.hi.base));
     hi.add("sd", number(b.hi.sd));
@@ -502,7 +502,7 @@ public final class AdviceVectorsTest {
     return j;
   }
 
-  static JsonElement crashJson(CrashWatch.Crash c) {
+  static JsonElement crashJson(CrashDetection.Crash c) {
     if (c == null) return JsonNull.INSTANCE;
     JsonObject j = new JsonObject();
     j.add("itemId", number(c.itemId));
@@ -574,7 +574,7 @@ public final class AdviceVectorsTest {
     List<HourBucket> initial = seq.has("initial5m") ? buckets(seq.get("initial5m")) : new ArrayList<>();
     boolean[] throwing = {false};
     List<JsonObject> events = new ArrayList<>();
-    CrashWatch.Watch w = new CrashWatch.Watch(from -> {
+    CrashDetection.Watch w = new CrashDetection.Watch(from -> {
       if (throwing[0]) throw new IOException("scripted archive failure");
       List<HourBucket> out = new ArrayList<>();
       for (HourBucket b : hourly) if (b.ts >= from) out.add(b);
@@ -603,10 +603,10 @@ public final class AdviceVectorsTest {
       }
       int before = events.size();
       JsonElement b = op.get("bucket");
-      List<CrashWatch.Crash> found = w.addFiveMinute(isNullish(b) ? null : EngineJson.bucket(b), num(op.get("at")));
+      List<CrashDetection.Crash> found = w.addFiveMinute(isNullish(b) ? null : EngineJson.bucket(b), num(op.get("at")));
       JsonObject r = new JsonObject();
       JsonArray f = new JsonArray();
-      for (CrashWatch.Crash c : found) f.add(crashJson(c));
+      for (CrashDetection.Crash c : found) f.add(crashJson(c));
       r.add("found", f);
       JsonObject crashing = new JsonObject();
       for (JsonElement id : seq.getAsJsonArray("items")) crashing.add(id.getAsString(), crashJson(w.isCrashing(id.getAsInt())));
@@ -626,9 +626,9 @@ public final class AdviceVectorsTest {
     return out;
   }
 
-  private static JsonArray alerts(List<CrashWatch.Watch.Alert> list) {
+  private static JsonArray alerts(List<CrashDetection.Watch.Alert> list) {
     JsonArray a = new JsonArray();
-    for (CrashWatch.Watch.Alert x : list) {
+    for (CrashDetection.Watch.Alert x : list) {
       JsonObject j = new JsonObject();
       j.add("itemId", number(x.itemId));
       j.add("since", number(x.since));

@@ -1,9 +1,9 @@
 package com.evi.live.engine;
 
+import lombok.*;
 import com.evi.live.journal.Offer;
 import com.evi.live.market.HourBucket;
-import java.util.Collection;
-import java.util.List;
+import java.util.*;
 
 /**
  * The player fill model as server.mjs's {@code playerFillModel} keeps it: rebuilt AT MOST HOURLY, from every journal offer
@@ -16,6 +16,7 @@ import java.util.List;
  * even after new offers finish, exactly as the bridge's does. {@link Engine#decide} asks for it LAZILY, only for a BUY pick,
  * at the point the bridge does, so the hour starts when the bridge's would. Owned by the engine thread; not thread-safe.
  */
+@RequiredArgsConstructor
 public final class FillModelCache implements Engine.FillModelSource {
   /** {@code (from) -> readArchive(dir, from)}: the archived hours from {@code from} (seconds) onward, oldest first. */
   public interface ArchiveFrom {
@@ -26,9 +27,6 @@ public final class FillModelCache implements Engine.FillModelSource {
   private FillModel.Model model;
   private long at;
 
-  public FillModelCache(ArchiveFrom archive) {
-    this.archive = archive;
-  }
 
   @Override public FillModel.Model model(Collection<Offer> allAccountsJournalOffers, long now) {
     if (model != null && now - at < 3600000) return model;
@@ -36,7 +34,7 @@ public final class FillModelCache implements Engine.FillModelSource {
       List<Offer> watched = SafetyChecks.watchedOffers(allAccountsJournalOffers);
       if (watched.isEmpty()) return null;
       long from = (long) SafetyChecks.fillModelFrom(watched);
-      FillModel.Model built = FillModel.build(watched, archive.load(from), now);
+      var built = FillModel.build(watched, archive.load(from), now);
       model = built;
       at = now;
       return built;

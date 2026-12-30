@@ -1,54 +1,40 @@
 package com.evi.live;
 
-import com.evi.live.inprocess.EngineFeed;
-import com.evi.live.inprocess.InProcessEngine;
-import com.evi.live.inprocess.SuggestionRecords;
-import com.evi.live.journal.AccountIds;
-import com.evi.live.journal.PluginFolder;
-import com.evi.live.journal.PluginJournal;
-import com.evi.live.market.PriceDataService;
-import com.evi.live.market.WikiPriceClient;
-import com.google.gson.Gson;
-import com.google.gson.JsonElement;
+import static com.evi.live.Texts.text;
+import lombok.*;
+import com.evi.live.activity.ActivityLog;
+import com.evi.live.inprocess.*;
+import com.evi.live.journal.*;
+import com.evi.live.market.*;
+import com.google.gson.*;
 import com.google.inject.Provides;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.*;
+import java.util.regex.*;
 import javax.inject.Inject;
-import net.runelite.api.Client;
-import net.runelite.api.GameState;
-import net.runelite.api.GrandExchangeOffer;
-import net.runelite.api.events.GameStateChanged;
-import net.runelite.api.events.GameTick;
-import net.runelite.api.events.GrandExchangeOfferChanged;
+import javax.swing.SwingUtilities;
+import net.runelite.api.*;
+import net.runelite.api.events.*;
 import net.runelite.client.Notifier;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.events.ConfigChanged;
-import net.runelite.client.events.ProfileChanged;
-import net.runelite.client.plugins.Plugin;
-import net.runelite.client.plugins.PluginDescriptor;
-import net.runelite.client.callback.ClientThread;
-import net.runelite.client.ui.ClientToolbar;
-import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.events.*;
+import net.runelite.client.plugins.*;
+import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
-import javax.swing.SwingUtilities;
+import okhttp3.OkHttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -79,7 +65,7 @@ public class EviLivePlugin extends Plugin {
   @Inject private Gson gson;
   // RuneLite's own shared HTTP client, injected rather than built here, so every request this plugin makes -- only ever to the
   // OSRS Wiki's public prices, through WikiPriceClient -- goes through the client the player's installation already governs.
-  @Inject private okhttp3.OkHttpClient okHttpClient;
+  @Inject private OkHttpClient okHttpClient;
   private ScheduledExecutorService sender;
   // The plugin's OWN trade journal: every packet the plugin builds from the GE slots, recorded and persisted in its data folder.
   // It owns its own thread (evi-journal) for every file and store operation; this class only hands text over. Volatile: set
@@ -131,7 +117,6 @@ public class EviLivePlugin extends Plugin {
   // The plugin's data folder, kept by startInProcess for the one-time import of the old companion app's preferences.
   private volatile Filepath inProcessDir;
   // RuneScape profiles whose import/preferences.json could not be read, so the log says so once per session, not every poll.
-  private final Set<String> preferencesImportLogged=ConcurrentHashMap.newKeySet();
   /** The config key the in-process profit reset is stored under (a new keyName, no @ConfigItem: nothing to show in settings). */
   static final String PROFIT_SINCE_KEY="inProcessProfitSince";
   /** The config key holding the last logged-in character's RuneScape profile key (a new keyName, no @ConfigItem). */
@@ -140,7 +125,7 @@ public class EviLivePlugin extends Plugin {
   static final String IN_PROCESS_WAITING="Waiting for prices from the OSRS Wiki.";
   /** The suggestion card while buys wait for the price history and nothing else applies. ASCII. */
   static final String BUYS_PAUSED="Buy suggestions are paused while EVI loads price history.";
-  static final String BUYS_PAUSED_STALE="Buy suggestions are paused: the latest prices are too old to quote from (see below).";
+  static final String BUYS_PAUSED_STALE=text("buys-paused-stale");
   /** How long a helper thread (never the client thread) waits for the sender after shutDown before logging that it is still busy. */
   static final long SENDER_STOP_WAIT_MS=10_000;
   private String salt,profile,session,economy;
@@ -148,10 +133,9 @@ public class EviLivePlugin extends Plugin {
   private volatile String account;
   private long seq;
   private int warmTicks,ticks;
-  private boolean ready;
-  private boolean loginFailureLogged;
+  private boolean ready, loginFailureLogged;
   // 12 Nov 2026: the LOCAL activity log file (com.evi.live.activity.ActivityLog). Never sent anywhere, never read by the engine.
-  private volatile com.evi.live.activity.ActivityLog activityLog;
+  private volatile ActivityLog activityLog;
   private final ActivityEvents tel=new ActivityEvents(System::currentTimeMillis);
   private final Offer[] slots=new Offer[8];
   // Item IDs the suggestion poll should skip over: never a permanent preference (that's the
@@ -186,7 +170,7 @@ public class EviLivePlugin extends Plugin {
   // Skips, per account, for four hours (see SkipMemory). Backed by RuneLite's per-account RS-profile
   // configuration; read lazily, so a plugin built without injection (the tests) simply has no profile
   // and falls back to the session set above. Not final so a test can supply its own store and clock.
-  private SkipMemory skipMemory=new SkipMemory(new SkipMemory.Store(){
+  private SkipMemory.Store profileStore(final String key){return new SkipMemory.Store(){
     public String profileKey(){ConfigManager cm=configManager;return cm==null?null:cm.getRSProfileKey();}
     // Both guard on the profile STILL being current: RuneLite's RS-profile calls always address the
     // current account, so a profile that changed between lookup and use must read and write nothing.
@@ -194,18 +178,65 @@ public class EviLivePlugin extends Plugin {
     public String read(String profile){
       ConfigManager cm=configManager;
       if(cm==null || !profile.equals(cm.getRSProfileKey()))throw new IllegalStateException("profile changed");
-      return cm.getRSProfileConfiguration(CONFIG_GROUP,SkipMemory.CONFIG_KEY);
+      return cm.getRSProfileConfiguration(CONFIG_GROUP,key);
     }
     public void write(String profile,String value){
       ConfigManager cm=configManager;
       if(cm==null || !profile.equals(cm.getRSProfileKey()))return;
-      if(value.isEmpty())cm.unsetRSProfileConfiguration(CONFIG_GROUP,SkipMemory.CONFIG_KEY);
-      else cm.setRSProfileConfiguration(CONFIG_GROUP,SkipMemory.CONFIG_KEY,value);
+      if(value.isEmpty())cm.unsetRSProfileConfiguration(CONFIG_GROUP,key);
+      else cm.setRSProfileConfiguration(CONFIG_GROUP,key,value);
     }
-  },System::currentTimeMillis);
+  };}
+  private SkipMemory skipMemory=new SkipMemory(profileStore(SkipMemory.CONFIG_KEY),System::currentTimeMillis);
+  // A patient bid that ended with NOTHING filled rests its item for a day (6 Dec 2026; see PatientBidMemory for why).
+  // patientCards is what the cards of this client session offered as a bid (item -> bid price, a market figure, the
+  // same for every character); the memory is which of those this character actually placed. Not final for the tests.
+  static final long PATIENT_BID_REST_MILLIS=TimeUnit.HOURS.toMillis(24);
+  /** A bid cancelled sooner than this says nothing about its price (a wrong quantity, a change of mind): its item does not rest. */
+  static final long PATIENT_BID_MIN_STOOD_MILLIS=TimeUnit.HOURS.toMillis(1);
+  private PatientBidMemory patientBidMemory=new PatientBidMemory(profileStore(PatientBidMemory.CONFIG_KEY),System::currentTimeMillis);
+  private final Map<Integer,Long> patientCards=new ConcurrentHashMap<>();
+  /** Every card just drawn that offers a patient bid, the main one and the further ones alike. Poll thread. */
+  void rememberPatientCards(Suggestion main, List<Suggestion> extras) {
+    if(patientCards.size()>500)patientCards.clear(); // a long session: start over rather than grow
+    rememberPatientCard(main);
+    if(extras!=null)for(Suggestion e:extras)rememberPatientCard(e);
+  }
+  /** A card that asks the bid's own price as its ORDINARY price takes the bid back: a buy at it is an ordinary buy from then on.
+   *  A plain card at any other price does not: the player may be typing the bid they were just shown. */
+  private void rememberPatientCard(Suggestion s) {
+    if(s==null)return;
+    if(s.hasPatientBid())patientCards.put(s.itemId,s.patientBid.price);
+    else if("buy".equals(s.action))patientCards.computeIfPresent(s.itemId,(id,bid)->bid==s.buyPrice?null:bid);
+  }
+  /** One slot's old -> new step, seen live. A buy that STARTS at a card's bid is remembered; when a remembered one ENDS
+   *  it is forgotten, and if it had stood an hour with nothing at all filled the item is set aside for a day, as Skip would.
+   *  A bid cancelled sooner, one that filled anything, an offer at any other price, a sell, and an offer this client never saw placed change nothing. */
+  void patientBidOfferChanged(Offer old, Offer n) {
+    try {
+      if(old==null||n==null||old.state==null||n.state==null)return;
+      boolean wasRunning="BUYING".equals(old.state);
+      if("BUYING".equals(n.state)&&!wasRunning) {
+        Long bid=patientCards.get(n.itemId);
+        if(bid!=null&&bid==n.price)patientBidMemory.placed(n.itemId,n.price);
+        // A NEW buy at a remembered bid's price that no card offers now: the remembered one ended while this client was
+        // not watching (logged out, another client). Left in place, its old date would make this buy count as standing for days.
+        else if(patientBidMemory.holds(n.itemId,n.price))patientBidMemory.forget(n.itemId);
+        return;
+      }
+      if(!wasRunning||"BUYING".equals(n.state))return;
+      if(!patientBidMemory.holds(old.itemId,old.price))return;
+      long stood=patientBidMemory.stoodMillis(old.itemId);
+      patientBidMemory.forget(old.itemId);
+      boolean sameOffer=n.itemId==old.itemId&&buy(n.state);
+      int filled=Math.max(old.filled,sameOffer?n.filled:0);
+      if(filled>0||stood<PATIENT_BID_MIN_STOOD_MILLIS)return;
+      if(!skipMemory.skipFor(old.itemId,PATIENT_BID_REST_MILLIS))skippedItemIds.add(old.itemId);
+    } catch(Exception ignored) { } // never let this bookkeeping break the offer handling around it
+  }
   // How a config value is written: (keyName, stored value). Null means ConfigManager, which is the
   // only production path; a test sets this to observe exactly which key and value a press writes.
-  private java.util.function.BiConsumer<String,String> configWriter;
+  private BiConsumer<String,String> configWriter;
   // unverifiableItemIds: a reconstructed holding the bridge offered that was NOT in the inventory
   // when we looked. Held back only until the inventory next changes, never for the session.
   //
@@ -248,11 +279,20 @@ public class EviLivePlugin extends Plugin {
   // Whether the player is standing in an instance. Client-thread write, poll-thread read, hence
   // volatile -- see refreshInInstance for why this is not read inline.
   // Warnings already announced, so one standing offer does not notify every two seconds.
-  private final java.util.Set<String> announcedAdvice=new java.util.HashSet<>();
+  private final Set<String> announcedAdvice=new HashSet<>();
   private volatile boolean inInstance;
   // Acceptances the player has pressed but the engine's answer does not show yet. See acceptSuggestion.
-  private final java.util.Map<String,Boolean> pendingAccept=new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<String,Boolean> pendingAccept=new ConcurrentHashMap<>();
   private volatile int freeSlots=-1;
+  // How many of the 8 slots this character can place an offer in. A free-to-play character has three; its other five
+  // are locked, read as EMPTY, and must not be counted as free. Refreshed every tick beside membersWorld.
+  static final int ALL_SLOTS=8, FREE_TO_PLAY_SLOTS=3;
+  private volatile int usableSlots=ALL_SLOTS;
+  /** Three only when BOTH readings say free-to-play: a free world and a character that is not a member. Anything
+   *  unknown, or a member on a free world, counts all eight -- a slot is never called locked on a guess. */
+  static int usableSlots(Boolean membersWorld, Integer memberFlag) {
+    return Boolean.FALSE.equals(membersWorld)&&memberFlag!=null&&memberFlag==0?FREE_TO_PLAY_SLOTS:ALL_SLOTS;
+  }
   private volatile int collectableSlots=-1;
   // The items the bridge's journal believes are still held (positionItems in its last response). The
   // journal only sees the Grand Exchange, so stock sold, used or dropped outside it stays "held"
@@ -291,6 +331,10 @@ public class EviLivePlugin extends Plugin {
   // before login, stays distinct from "free-to-play world" -- unknown sends nothing and filters
   // nothing, same fail-open rule as every other signal here.
   private volatile Boolean membersWorld=null;
+  // 29 Nov 2026: true while logged in on a world with a Grand Exchange of its own (Deadman, a seasonal or beta world;
+  // EconomyScope.separate). The prices EVI holds are the main game's, so on such a world the poll asks nothing and the
+  // sidebar says why. Set where the login captures `economy`, cleared in reset(); volatile because the poll thread reads it.
+  private volatile boolean separateEconomy=false;
   // A snapshot of every item ID currently present (quantity > 0) in the player's inventory, read
   // on the client thread every tick and cached here (volatile) for the background poll thread to
   // read -- same pattern as cashStack/openOfferItemId above, and for the same reason: RuneLite's
@@ -343,9 +387,7 @@ public class EviLivePlugin extends Plugin {
   }
 
   @Provides
-  EviLiveConfig provideConfig(ConfigManager configManager) {
-    return configManager.getConfig(EviLiveConfig.class);
-  }
+  EviLiveConfig provideConfig(ConfigManager configManager) { return configManager.getConfig(EviLiveConfig.class); }
 
   @Override protected void startUp() throws Exception {
     migrateMarketToggle();
@@ -364,7 +406,7 @@ public class EviLivePlugin extends Plugin {
     Filepath saltFile=dir.joinSegment("identity-salt.txt");
     if(!saltFile.exists())saltFile.write(UUID.randomUUID().toString());
     salt=readTrimmed(saltFile);
-    if(salt.isEmpty())throw new IllegalStateException("EVI identity salt is empty; restore it from your local backup.");
+    if(salt.isEmpty())throw new IllegalStateException(text("identity-salt-is"));
     Runnable createPanel=()->{
       panel=buildPanel();
       navigation=NavigationButton.builder().tooltip("EVI Live").icon(EviLivePanel.icon()).panel(panel).priority(8).build();
@@ -387,28 +429,179 @@ public class EviLivePlugin extends Plugin {
   /** The sidebar as startUp() first draws it, from the stored settings: the colour scheme, the risk level together
    *  with "Max share of cash per trade" (so High with "No limit" is named from the first frame), and the action row
    *  dimmed until there is a pick. Swing EDT. Package-private so a test can draw it without a client. */
+  /** The break-even prices of this account's live sells as the engine last sent them (item id -> price); null from a bridge. */
+  private volatile Map<String,Long> lastSellBreakEven;
+  /** How many stored hours the price graph asks for: its widest range. */
+  static final int GRAPH_HOURS=com.evi.live.PriceGraph.Range.WEEK.hours;
+  /**
+   * Opens the price graph on an offer row or the suggestion (a click in the sidebar; Swing thread). The view opens at once and
+   * the hours follow: read from the plugin's OWN stored hourly record on the price layer's thread, so no request is made and
+   * nothing about the player or the item leaves the machine. A sell offer gets the break-even the engine last named for it;
+   * none is ever worked out here. Without the built-in price record (a bridge install) the view says so.
+   */
+  void openItemView(ItemView.Target t){
+    EviLivePanel p=panel;
+    if(p==null||t==null)return;
+    Map<String,Long> be=lastSellBreakEven;
+    ItemView.Target shown=t.breakEven==null&&"Your ask".equals(t.priceLabel)&&be!=null?t.withBreakEven(be.get(String.valueOf(t.itemId))):t;
+    p.showItem(shown);
+    loadViews(p,shown.itemId);
+  }
+  static final String OTHER_ECONOMY_GRAPH=text("other-economy-graph");
+  /** Moves when the item views are emptied for another character: a trade record still being read for the last one is dropped. */
+  private final AtomicInteger viewGeneration=new AtomicInteger();
+  /** The account the open item views were filled for; null while logged out. Client thread. */
+  private String viewsAccount;
+  /** Prices and trades for an open view. On a world with its own Grand Exchange only the trades: the stored prices are the main game's. */
+  private void loadViews(EviLivePanel p,int itemId){
+    if(separateEconomy)p.itemData(itemId,ItemView.Data.unavailable(OTHER_ECONOMY_GRAPH));
+    else loadItemData(p,itemId,prices,System.currentTimeMillis()/1000,config.fiveMinuteGraph());
+    final int generation=viewGeneration.get();
+    loadLedger(p,itemId,account,journal,suggestionRecords,System.currentTimeMillis(),()->generation==viewGeneration.get());
+  }
+  /** Empties the item views when they were filled for an account other than {@code current} (null: logged out). A hop or a dropped
+   *  connection that comes back as the same character leaves them as they are. Client thread. */
+  void viewsFor(String current){
+    if(current!=null&&current.equals(viewsAccount))return;
+    viewsAccount=current;
+    viewGeneration.incrementAndGet();
+    if(panel!=null)panel.forgetItem();
+  }
+  /**
+   * Reads this character's own trades of one item for the item view's Ledger tab and hands them to the panel: from the trade
+   * record the plugin already keeps on this computer, on that record's own thread. No request is made and nothing leaves the
+   * machine. Only the account passed in is read (never "every account"); logged out, the tab says so. Package-private and
+   * static so a test can drive it.
+   */
+  static void loadLedger(EviLivePanel p,int itemId,String acct,PluginJournal j,SuggestionRecords records,long now){loadLedger(p,itemId,acct,j,records,now,()->true);}
+  /** {@code wanted}: asked when the answer arrives; false drops it (the views moved to another character meanwhile). */
+  static void loadLedger(EviLivePanel p,int itemId,String acct,PluginJournal j,SuggestionRecords records,long now,BooleanSupplier wanted){
+    if(acct==null){p.itemLedger(itemId,Ledger.of(null,itemId,null,null,null));return;}
+    if(j==null){p.itemLedger(itemId,Ledger.unavailable("No trade record on this setup."));return;}
+    j.read(now,(state,offers)->{
+      List<SuggestionOutcomes.Row> joined=null;
+      // whose idea a trade was is an extra: when the suggestion record cannot be read, the trades are listed without it
+      try{if(records!=null)joined=Ledger.joinFor(acct,records.logged(),offers,state,records::wasAccepted);}catch(RuntimeException ignored){}
+      return Ledger.of(acct,itemId,state,offers,joined);
+    }).whenComplete((ledger,err)->{
+      if(wanted.getAsBoolean())p.itemLedger(itemId,err!=null?Ledger.unavailable("Your trades could not be read.")
+        :ledger==null?Ledger.unavailable("EVI's trade record is not loaded."):ledger);
+    });
+  }
+  /** Reads the graph's hours for one item and hands them to the panel. Package-private and static so a test can drive it. */
+  static void loadItemData(EviLivePanel p,int itemId,PriceDataService pd,long nowSec,boolean fiveMinutes){
+    if(pd==null){p.itemData(itemId,ItemView.Data.unavailable("No price history on this setup."));return;}
+    LatestPrices.Quote quote=null;
+    try{MarketSnapshot snap=pd.snapshot();quote=snap==null||snap.latest==null?null:snap.latest.get(itemId);}catch(RuntimeException ignored){}
+    final LatestPrices.Quote q=quote;
+    long from=Math.floorDiv(nowSec,PriceGraph.HOUR)*PriceGraph.HOUR-(long)(GRAPH_HOURS+1)*PriceGraph.HOUR;
+    long fromFive=Math.floorDiv(nowSec,PriceGraph.FIVE)*PriceGraph.FIVE-(long)(PriceGraph.FIVE_SLOTS+1)*PriceGraph.FIVE;
+    // Five-minute prices are an extra: when they are off or cannot be read, the graph is drawn from the hours alone.
+    CompletableFuture<List<HourBucket>> five=
+      fiveMinutes?pd.readFiveMinutes(fromFive).exceptionally(e->null):CompletableFuture.completedFuture(null);
+    pd.readHours(from).thenCombine(five,(hours,fives)->new Object[]{hours,fives}).whenComplete((both,err)->{
+      ItemView.Data d;
+      try{
+        @SuppressWarnings("unchecked") List<HourBucket> hours=both==null?null:(List<HourBucket>)both[0];
+        @SuppressWarnings("unchecked") List<HourBucket> fives=both==null?null:(List<HourBucket>)both[1];
+        d=err!=null||hours==null?ItemView.Data.unavailable("The price history is not ready yet.")
+          :ItemView.Data.of(PriceGraph.series(hours,itemId,nowSec,GRAPH_HOURS),fives==null?null:PriceGraph.series(fives,itemId,nowSec,PriceGraph.FIVE_SLOTS,PriceGraph.FIVE),q);
+      }catch(RuntimeException e){d=ItemView.Data.unavailable("The price history could not be read.");}
+      p.itemData(itemId,d);
+    });
+  }
+  /** An item picked in the larger window's Top movers: its stored prices and this character's trades of it, read exactly as
+   *  the sidebar view's are (no request; nothing leaves the machine). The window already shows the item; the answers follow. */
+  void openWindowItem(ItemView.Target t){
+    EviLivePanel p=panel;
+    if(p==null||t==null)return;
+    loadViews(p,t.itemId);
+  }
+  /** The larger window's Top movers tab was opened. */
+  void openMovers(){
+    EviLivePanel p=panel;
+    if(p==null)return;
+    if(separateEconomy)p.movers(TopMovers.unavailable(OTHER_ECONOMY_GRAPH));
+    else loadMovers(p,prices,System.currentTimeMillis()/1000);
+  }
+  /**
+   * Works out the biggest price moves of the last 24 hours from the plugin's OWN stored hourly record (every item, the same
+   * record for every player) and hands them to the panel. No request is made and nothing about the player is read. Names come
+   * from the item list the price layer already holds. Package-private and static so a test can drive it.
+   */
+  static void loadMovers(EviLivePanel p,PriceDataService pd,long nowSec){
+    if(pd==null){p.movers(TopMovers.unavailable("No price history on this setup."));return;}
+    ItemCatalog catalog=null;
+    try{MarketSnapshot snap=pd.snapshot();catalog=snap==null?null:snap.catalog;}catch(RuntimeException ignored){}
+    final ItemCatalog names=catalog;
+    long from=Math.floorDiv(nowSec,PriceGraph.HOUR)*PriceGraph.HOUR-(long)(TopMovers.HOURS_BACK+TopMovers.MAX_BEHIND_HOURS+2)*PriceGraph.HOUR;
+    pd.readHours(from).whenComplete((hours,err)->{
+      TopMovers m;
+      try{
+        m=err!=null||hours==null?TopMovers.unavailable("The price history is not ready yet.")
+          :TopMovers.of(hours,nowSec,id->{ItemCatalog.Item i=names==null?null:names.get(id);return i==null?null:i.name;});
+      }catch(RuntimeException e){m=TopMovers.unavailable("The price history could not be read.");}
+      p.movers(m);
+    });
+  }
+  /** The history import (2 Dec 2026): see HistoryImportFlow. Null until the panel is built. */
+  private volatile HistoryImportFlow historyFlow;
+  /** The logged-in character's display name and the account it was read for (client thread writes; the import reads). */
+  private volatile String knownName,knownNameAccount;
+  private volatile ItemCatalog namedCatalog;
+  private volatile List<CsvImport.Named> namedItems;
+  private void historyTick(){HistoryImportFlow f=historyFlow;if(f!=null){try{f.tick();}catch(RuntimeException ignored){}}}
+  /** The catalogue as the import's item resolver takes it; rebuilt only when the catalogue itself was replaced. Null: not loaded. */
+  List<CsvImport.Named> historyItems(){
+    ItemCatalog cat=null;
+    try{PriceDataService pd=prices;MarketSnapshot snap=pd==null?null:pd.snapshot();cat=snap==null?null:snap.catalog;}catch(RuntimeException ignored){}
+    if(cat==null||cat.size()==0)return null;
+    if(cat==namedCatalog&&namedItems!=null)return namedItems;
+    List<CsvImport.Named> out=new ArrayList<>(cat.size());
+    for(ItemCatalog.Item it:cat.items())if(it!=null&&it.name!=null)out.add(new CsvImport.Named(it.id,it.name));
+    namedItems=Collections.unmodifiableList(out);
+    namedCatalog=cat;
+    return namedItems;
+  }
+  private HistoryImportFlow.Host historyHost(){
+    return new HistoryImportFlow.Host(){
+      @Override public boolean enabled(){try{return config.importHistoryFile();}catch(RuntimeException e){return false;}}
+      @Override public PluginJournal journal(){return journal;}
+      @Override public String account(){return account;}
+      @Override public String characterName(){String a=account;return a!=null&&a.equals(knownNameAccount)?knownName:null;}
+      @Override public List<CsvImport.Named> items(){return historyItems();}
+      @Override public String readHidden(){ConfigManager cm=configManager;return cm==null?null:cm.getConfiguration(CONFIG_GROUP,HistoryImportFlow.HIDDEN_KEY);}
+      @Override public void writeHidden(String v){ConfigManager cm=configManager;if(cm!=null)cm.setConfiguration(CONFIG_GROUP,HistoryImportFlow.HIDDEN_KEY,v);}
+      @Override public long now(){return System.currentTimeMillis();}
+      @Override public boolean copy(String text){return copyToClipboard(text);}
+    };
+  }
   EviLivePanel buildPanel() {
-    EviLivePanel p=new EviLivePanel(this::skipSuggestion,this::flagPersonalUse,this::flagNotHeld,this::blockSuggestion,this::resetProfit,this::clearSkips,this::acceptSuggestion,this::chooseRisk);
+    var p = new EviLivePanel(this::skipSuggestion,this::flagPersonalUse,this::flagNotHeld,this::blockSuggestion,this::resetProfit,this::clearSkips,this::acceptSuggestion,this::chooseRisk);
     p.applyTheme(config.panelTheme());
     p.riskLevel(config.riskLevelV2(),config.maxTradeShare());
     p.actions(false,false,false,false,false);
     p.onHoldingLine(this::holdingLinePersonalUse,this::holdingLineGone);
     p.onPromote(this::promoteSuggestion);
+    p.onBuyChoice(this::chooseBuyPrice);
+    p.onOpenItem(this::openItemView);
+    p.onExpand(this::openWindowItem,this::openMovers);
     // Block is kept per character and undone in the panel's Blocked items list
     p.onUnblock(this::unblockItem);
     // the trade-log invitation at the bottom: shown unless "Not now" was pressed at this very version
     p.onShare(this::saveTradeLog,this::dismissShareInvite);
+    // the history import: its card, its review screen and what their buttons do (nothing is listed or read while the setting is off)
+    historyFlow=new HistoryImportFlow(p,historyHost());
+    p.importView.actions(historyFlow);
     p.shareInvite(shareInviteShown());
     return p;
   }
   /** Whether the sidebar's trade-log invitation shows: not after "Not now" at this version (ShareInvite.shown). */
-  boolean shareInviteShown() {
-    return ShareInvite.shown(config==null?null:config.shareInviteDismissedVersion(),WikiPriceClient.VERSION);
-  }
+  boolean shareInviteShown() { return ShareInvite.shown(config==null?null:config.shareInviteDismissedVersion(),WikiPriceClient.VERSION); }
   // Called only from the invitation's "Not now" (Swing EDT): keeps the version it was pressed at, through the same config the
   // settings use (a hidden item), so the invitation stays away until the next EVI update. Writes nothing else.
   void dismissShareInvite() {
-    java.util.function.BiConsumer<String,String> write=configWriter;
+    BiConsumer<String,String> write=configWriter;
     if(write!=null)write.accept(ShareInvite.CONFIG_KEY,WikiPriceClient.VERSION);
     else if(configManager!=null)configManager.setConfiguration(CONFIG_GROUP,ShareInvite.CONFIG_KEY,WikiPriceClient.VERSION);
     if(panel!=null)panel.shareInvite(false);
@@ -421,12 +614,12 @@ public class EviLivePlugin extends Plugin {
     if(p==null || !ShareInvite.confirm(p))return;
     PluginJournal j=journal;
     if(j==null){ShareInvite.failed(p,new IllegalStateException("EVI's trade record is not running."));return;}
-    String name=com.evi.live.journal.TradeLogExport.fileName(java.time.LocalDate.now());
+    String name=TradeLogExport.fileName(LocalDate.now());
     // EVI's suggested price beside each offer it can be linked to: the suggestion-outcome join (SuggestionOutcomes, the port of
     // suggestionOutcomes.mjs) over the plugin's own suggestion log (the SuggestionRecords startInProcess built), run on the
     // journal's thread. If the engine never started there are no records, and every offer is left unlinked -- never guessed.
     final SuggestionRecords records=suggestionRecords;
-    j.exportTradeLog(name,System.currentTimeMillis(),(state,offers)->com.evi.live.inprocess.SuggestionOutcomes.offerLinks(records,state,offers)).whenComplete((saved,err)->SwingUtilities.invokeLater(()->{
+    j.exportTradeLog(name,System.currentTimeMillis(),(state,offers)->SuggestionOutcomes.offerLinks(records,state,offers)).whenComplete((saved,err)->SwingUtilities.invokeLater(()->{
       if(err!=null || saved==null){
         log.warn("EVI: the trade log was not saved",err);
         ShareInvite.failed(p,err!=null?err:new IllegalStateException("nothing was saved"));
@@ -438,7 +631,7 @@ public class EviLivePlugin extends Plugin {
   /** Puts text on the system clipboard; false when there is none to put it on (a headless test, a locked clipboard). */
   static boolean copyToClipboard(String text) {
     try {
-      java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(text),null);
+      Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text),null);
       return true;
     } catch(RuntimeException ex){return false;}
   }
@@ -461,6 +654,7 @@ public class EviLivePlugin extends Plugin {
     updatePanelOfferHint(Collections.emptyList(), null, null, null, null);
     try { suggestionHintWidget.clear(); } catch (Exception ignored) { }
     try { itemSelectWidget.clear(); } catch (Exception ignored) { }
+    if(panel!=null)panel.closeExpand();
     if(navigation!=null)toolbar.removeNavigation(navigation);
     reset();
   }
@@ -471,16 +665,8 @@ public class EviLivePlugin extends Plugin {
     PluginJournal previous=retiredJournal;
     retiredJournal=null;
     try {
-      PluginJournal j=new PluginJournal(dir,System::currentTimeMillis,s->gson.fromJson(s,JsonElement.class),
-        ()->config.importBridgeHistory(),m->log.info(m));
-      // The sidebar's import line follows the journal, which is the one place that looks for the file (on its own
-      // thread; the panel only ever hears a sentence or null).
-      j.onImportNotice(this::showImportNotice);
+      var j = new PluginJournal(dir,System::currentTimeMillis,s->gson.fromJson(s,JsonElement.class),m->log.info(m));
       j.onHealthNotice(m->{EviLivePanel p=panel;if(p!=null)p.journalNotice(m);});
-      // The import takes the old companion app's machine-wide "Yours, not stock" marks with each account's import.
-      j.importItemMarks(()->true);
-      // ...and its flip histories from another tracker, kept by character name: told at login, before the first packet.
-      j.expectCharacterNames(true);
       j.start(previous); // waits for the previous journal on the new journal's own thread, never here
       journal=j;
     } catch(Exception ex){log.warn("EVI journal: not started",ex);}
@@ -491,8 +677,10 @@ public class EviLivePlugin extends Plugin {
     PriceDataService previous=retiredPrices;
     retiredPrices=null;
     try {
-      PriceDataService p=new PriceDataService(dir,new WikiPriceClient(okHttpClient,()->client!=null&&client.isClientThread()),
+      var p = new PriceDataService(dir,new WikiPriceClient(okHttpClient,()->client!=null&&client.isClientThread()),
         System::currentTimeMillis,PriceDataService.MONOTONIC_MS,m->log.info(m));
+      // The price graph's five-minute bars: followed only while the player's setting is on (read per step) and logged in.
+      p.followFiveMinutes(()->config.fiveMinuteGraph());
       p.start(previous); // waits for the previous layer on the new layer's own thread, never here
       p.loggedIn(client!=null&&client.getGameState()==GameState.LOGGED_IN);
       prices=p;
@@ -505,14 +693,14 @@ public class EviLivePlugin extends Plugin {
     try {
       inProcessProfitSince=readProfitSince();
       lastProfile=readLastProfile();
-      SuggestionRecords records=new SuggestionRecords(dir,text->gson.fromJson(text,JsonElement.class),m->log.info(m));
+      var records = new SuggestionRecords(dir,text->gson.fromJson(text,JsonElement.class),m->log.info(m));
       inProcessDir=dir;
-      InProcessEngine engine=new InProcessEngine(dir,EngineFeed.journalOf(()->journal),EngineFeed.marketOf(()->prices),
+      var engine = new InProcessEngine(dir,EngineFeed.journalOf(()->journal),EngineFeed.marketOf(()->prices),
         text->gson.fromJson(text,JsonElement.class),m->log.info(m),
         ()->(client!=null&&client.isClientThread())||SwingUtilities.isEventDispatchThread(),()->inProcessProfitSince,null,this::blockedFor,records);
       suggestionRecords=records;
       try {
-        com.evi.live.activity.ActivityLog t=new com.evi.live.activity.ActivityLog(dir,System::currentTimeMillis,m->log.info(m));
+        var t = new ActivityLog(dir,System::currentTimeMillis,m->log.info(m));
         activityLog=t;tel.start(t);
         if(suggestionCache!=null)suggestionCache.onAssist(tel::assist);
       } catch(RuntimeException ex){log.warn("EVI activity log: not started (EVI itself is unaffected)",ex);}
@@ -523,7 +711,7 @@ public class EviLivePlugin extends Plugin {
   /** The Block list the engine reads for a query naming {@code acct}: that account's character's list; none for an account this
    *  plugin lifetime has not worked out a profile for. A query naming NO account (before login, or between a logout and the next
    *  login) reads the LAST logged-in character's list (lastProfile), or none if no character ever logged in. Any thread (the engine's). */
-  java.util.Collection<Integer> blockedFor(String acct) {
+  Collection<Integer> blockedFor(String acct) {
     String p=acct==null||acct.isEmpty()?lastProfile:accountProfiles.get(acct);
     return p==null||p.isEmpty()?Collections.emptyList():blockedItems.all(p);
   }
@@ -557,7 +745,7 @@ public class EviLivePlugin extends Plugin {
     answers=null;
     suggestionRecords=null;
     tel.sessionEnd("shutdown");tel.stop();
-    com.evi.live.activity.ActivityLog t=activityLog;activityLog=null;if(t!=null)t.shutdown();
+    ActivityLog t=activityLog;activityLog=null;if(t!=null)t.shutdown();
     if(engine!=null)engine.shutdown();
   }
   /** The profit reset, from the config (null: never reset, or nothing stored, or no ConfigManager in a test). */
@@ -586,7 +774,7 @@ public class EviLivePlugin extends Plugin {
   /** shutdown() (never shutdownNow()), then a short-lived daemon thread -- not the caller's, which is the
    *  client or Swing thread -- waits up to waitMs for the executor to finish, and says so if it did not.
    *  Nothing is interrupted, including that helper. Returns the helper thread (tests join it). */
-  static Thread stopOffThread(ExecutorService executor,long waitMs,java.util.function.Consumer<String> warn) {
+  static Thread stopOffThread(ExecutorService executor,long waitMs,Consumer<String> warn) {
     executor.shutdown();
     Thread t=new Thread(()->{
       try {
@@ -601,15 +789,12 @@ public class EviLivePlugin extends Plugin {
     return t;
   }
   private void status(String message){if(panel!=null)panel.status(message);}
-  /** The journal's import line ("Import is on, but no file was found at ..."), under the status line: shown while the import
-   *  setting is on, its file is missing and the account is not yet imported; hidden (null) otherwise. The journal decides which. */
-  private void showImportNotice(String message){EviLivePanel p=panel;if(p!=null)p.importNotice(message);}
   // Filepath has no Files.readString()-equivalent single-call helper, so this reads the whole
   // (small, single-line) file through its buffered UTF-8 Reader and trims it the same way the
   // old Files.readString(...).trim() call did.
   private static String readTrimmed(Filepath fp) throws IOException {
     try(BufferedReader r=fp.openBufferedReader()) {
-      StringBuilder sb=new StringBuilder();
+      var sb = new StringBuilder();
       int c;
       while((c=r.read())!=-1)sb.append((char)c);
       return sb.toString().trim();
@@ -632,12 +817,14 @@ public class EviLivePlugin extends Plugin {
    *  is precisely the case this feature exists for. */
   private void refreshInInstance() {
     try {
-      net.runelite.api.WorldView wv=client.getTopLevelWorldView();
+      WorldView wv=client.getTopLevelWorldView();
       inInstance = wv!=null && wv.isInstance();
     } catch(Throwable ignored){ inInstance=false; }
   }
 
-  private void reset(){tel.sessionEnd("reset");promotedItemId=-1;ready=false;warmTicks=0;ticks=0;profile=null;account=null;economy=null;session=UUID.randomUUID().toString();seq=0;Arrays.fill(slots,null);activeSlotItemIds=Collections.emptySet();activeOffers=Collections.emptyList();geOfferRows=Collections.emptyList();if(panel!=null)panel.offers(geOfferRows);skippedItemIds.clear();unverifiableItemIds.clear();freeSlots=-1;collectableSlots=-1;bridgePositionItems=Collections.emptySet();cashStack=-1;openOfferItemId=-1;membersWorld=null;heldForResale.clear();inventoryItemIds=Collections.emptySet();inventorySnapshotEstablished=false;inventoryQuantities=Collections.emptyMap();inInstance=false;forgetSuggestion();updatePanelSuggestion(null,null);}
+  private void reset(){tel.sessionEnd("reset");{HistoryImportFlow hf=historyFlow;if(hf!=null)hf.reset();}lastSellBreakEven=null;promotedItemId=-1;ready=false;warmTicks=0;ticks=0;profile=null;account=null;economy=null;separateEconomy=false;session=UUID.randomUUID().toString();seq=0;Arrays.fill(slots,null);activeSlotItemIds=Collections.emptySet();activeOffers=Collections.emptyList();geOfferRows=Collections.emptyList();if(panel!=null)panel.offers(geOfferRows);skippedItemIds.clear();unverifiableItemIds.clear();freeSlots=-1;collectableSlots=-1;bridgePositionItems=Collections.emptySet();cashStack=-1;openOfferItemId=-1;membersWorld=null;heldForResale.clear();inventoryItemIds=Collections.emptySet();inventorySnapshotEstablished=false;inventoryQuantities=Collections.emptyMap();inInstance=false;forgetSuggestion();updatePanelSuggestion(null,null);clearFurtherCards();}
+  /** The cards beside the main one: "Also worth buying" and the advice on running offers. The main card's own states never touch them. */
+  private void clearFurtherCards(){if(panel!=null){panel.alsoSuggested(Collections.emptyList());panel.advice(Collections.emptyList());}}
   // 12 Nov 2026: what the price hint, the hotkey and the search row fill from. It used to survive a logout, a world hop,
   // an account switch and every FAILED poll, so the sidebar could say "Suggestion check failed" (or show another
   // character's state) while the hotkey still filled the old price and quantity. A suggestion nobody can vouch for any
@@ -649,9 +836,9 @@ public class EviLivePlugin extends Plugin {
   }
   // ---- activity log helpers: each builds a small JSON object from what the plugin already holds; none may throw ----
   private int activityTick(){try{return client==null?-1:client.getTickCount();}catch(RuntimeException ex){return -1;}}
-  private com.google.gson.JsonObject activitySettings(){
+  private JsonObject activitySettings(){
     try {
-      com.google.gson.JsonObject o=new com.google.gson.JsonObject();
+      var o = new JsonObject();
       o.addProperty("pace",String.valueOf(config.tradePace()));
       o.addProperty("minProfit",String.valueOf(config.minProfitThreshold()));
       o.addProperty("source",String.valueOf(config.suggestionSource()));
@@ -664,16 +851,16 @@ public class EviLivePlugin extends Plugin {
     } catch(RuntimeException ex){return null;}
   }
   /** The market as EVI reads it for one item right now, from the price layer's in-memory snapshot (no disk, no network). */
-  private com.google.gson.JsonObject activityMarket(int itemId){
+  private JsonObject activityMarket(int itemId){
     try {
       PriceDataService p=prices;
       if(p==null||itemId<=0)return null;
-      com.evi.live.market.MarketSnapshot m=p.snapshot();
+      MarketSnapshot m=p.snapshot();
       if(m==null)return null;
-      com.google.gson.JsonObject o=new com.google.gson.JsonObject();
-      com.evi.live.market.LatestPrices.Quote q=m.latest==null?null:m.latest.get(itemId);
+      var o = new JsonObject();
+      LatestPrices.Quote q=m.latest==null?null:m.latest.get(itemId);
       if(q!=null){o.addProperty("low",q.low);o.addProperty("lowTime",q.lowTime);o.addProperty("high",q.high);o.addProperty("highTime",q.highTime);o.addProperty("latestAt",m.latestFetchedAtMs);}
-      com.evi.live.market.HourBucket h=m.latestHour(System.currentTimeMillis());
+      HourBucket h=m.latestHour(System.currentTimeMillis());
       int k=h==null?-1:h.indexOf(itemId);
       if(k>=0){o.addProperty("hourHighVol",h.highVolume(k));o.addProperty("hourLowVol",h.lowVolume(k));}
       if(m.robust!=null&&m.robust.get(itemId)!=null){o.addProperty("steadyLow",m.robust.get(itemId).low);o.addProperty("steadyHigh",m.robust.get(itemId).high);}
@@ -687,7 +874,7 @@ public class EviLivePlugin extends Plugin {
     try {
       if(s==null){tel.empty(freeSlots==0?"slots-full":"none");return;}
       tel.settings(activitySettings());
-      com.google.gson.JsonObject j=null;
+      JsonObject j=null;
       try{if(gson!=null){j=gson.toJsonTree(s).getAsJsonObject();j.remove("reasoning");}}catch(RuntimeException ex){j=null;}
       tel.shown(s,extras,j,activityMarket(s.itemId),cashStack,-1);
     } catch(RuntimeException ex){ /* activity log never costs a poll */ }
@@ -717,9 +904,7 @@ public class EviLivePlugin extends Plugin {
       long avgPrice=old.spent>0?Math.round(old.spent/(double)old.filled):0L; // long: a unit can cost more than 2^31-1 since Beyond Max Cash
       heldForResale.put(old.itemId,new Held(old.itemId,old.filled,old.name,old.offerId,avgPrice));
     }
-    if(!"EMPTY".equals(n.state) && !buy(n.state)) {
-      heldForResale.remove(n.itemId);
-    }
+    if(!"EMPTY".equals(n.state) && !buy(n.state)) heldForResale.remove(n.itemId);
   }
   // Refreshes cashStack from the inventory every tick. Deliberately its own try/catch so a
   // container lookup hiccup (e.g. mid-transition between logged-out and logged-in) never breaks
@@ -739,7 +924,7 @@ public class EviLivePlugin extends Plugin {
   // update, so every quantity in this plugin is still safely an int.
   private void refreshCashStack() {
     try {
-      net.runelite.api.ItemContainer inv=client.getItemContainer(GeIds.INVENTORY);
+      ItemContainer inv=client.getItemContainer(GeIds.INVENTORY);
       if(inv==null){cashStack=-1;return;}
       cashStack=(long)inv.count(995)+(long)inv.count(13204)*1000L;
     } catch(Exception ex){cashStack=-1;}
@@ -752,11 +937,11 @@ public class EviLivePlugin extends Plugin {
   // which is why this -- like refreshCashStack -- is safe to call from there directly).
   private void refreshInventoryItemIds() {
     try {
-      net.runelite.api.ItemContainer inv=client.getItemContainer(GeIds.INVENTORY);
+      ItemContainer inv=client.getItemContainer(GeIds.INVENTORY);
       if(inv==null)return; // leave the previous snapshot (and inventorySnapshotEstablished) in place
-      Set<Integer> ids=new java.util.HashSet<>();
-      Map<Integer,Integer> quantities=new java.util.HashMap<>();
-      for(net.runelite.api.Item item:inv.getItems()) {
+      Set<Integer> ids=new HashSet<>();
+      Map<Integer,Integer> quantities=new HashMap<>();
+      for(Item item:inv.getItems()) {
         if(item==null || item.getId()<=0 || item.getQuantity()<=0)continue;
         int resolvedId=resolveNotedItemId(item.getId());
         ids.add(resolvedId);
@@ -796,7 +981,7 @@ public class EviLivePlugin extends Plugin {
   // overwhelmingly common case), so this is always safe to call unconditionally.
   private int resolveNotedItemId(int itemId) {
     try {
-      net.runelite.api.ItemComposition comp=client.getItemDefinition(itemId);
+      ItemComposition comp=client.getItemDefinition(itemId);
       if(comp!=null && comp.getNote()==799)return comp.getLinkedNoteId();
     } catch(Exception ignored){}
     return itemId;
@@ -866,8 +1051,13 @@ public class EviLivePlugin extends Plugin {
   // Refreshes membersWorld (see its own field doc) from the client's world type every tick, same
   // defensive pattern as the refreshes above: a lookup hiccup leaves it at "not known".
   private void refreshMembersWorld() {
-    try { java.util.Set<net.runelite.api.WorldType> types=client.getWorldType(); membersWorld=types==null?null:types.contains(net.runelite.api.WorldType.MEMBERS); }
+    try { Set<WorldType> types=client.getWorldType(); membersWorld=types==null?null:types.contains(WorldType.MEMBERS); }
     catch(Exception ex){ membersWorld=null; }
+    Integer member;
+    try { member=client.getVarcIntValue(GeIds.PLAYER_MEMBER); }
+    catch(Exception ex){ member=null; }
+    int usable=usableSlots(membersWorld,member);
+    if(usable!=usableSlots){usableSlots=usable;refreshActiveSlotItemIds();}
   }
   // Recomputes activeSlotItemIds from the current slots[] snapshot; must be called (on the client
   // thread, same as every other slots[] mutation) right after any change to that array so the
@@ -881,12 +1071,14 @@ public class EviLivePlugin extends Plugin {
     // seen to be empty. Counting it as free would be a fabricated reading, and counting it as busy
     // would invent a constraint, so an incomplete snapshot reports nothing at all.
     boolean established=true;
-    for(Offer o:slots) {
+    int usable=usableSlots;
+    for(int i=0;i<slots.length;i++) {
+      Offer o=slots[i];
       if(o==null){established=false;continue;}
-      if("EMPTY".equals(o.state)){free++;continue;}
+      if("EMPTY".equals(o.state)){if(i<usable)free++;continue;}
       ids.add(o.itemId);
-      if(terminal(o))collectable++;
-      else offers.add(new ActiveOffer(o.itemId,o.price,buy(o.state),o.name,Math.max(0,o.total-o.filled)));
+      if(terminal(o)){if(i<usable)collectable++;} // collecting from a locked slot makes no room
+      else offers.add(new ActiveOffer(o.slot,o.itemId,o.price,buy(o.state),o.name,Math.max(0,o.total-o.filled)));
       rows.add(new OfferRow(o.slot,o.itemId,o.price,o.filled,o.total,buy(o.state),o.name,o.state));
     }
     freeSlots=established?free:-1;
@@ -912,7 +1104,7 @@ public class EviLivePlugin extends Plugin {
   // profile switch. Writes through the same path as the risk buttons (configWriter in tests, ConfigManager otherwise).
   void migrateMarketToggle() {
     if(config==null||config.includeMarketWide())return;
-    java.util.function.BiConsumer<String,String> write=configWriter;
+    BiConsumer<String,String> write=configWriter;
     if(write==null){
       if(configManager==null)return;
       write=(k,v)->configManager.setConfiguration(CONFIG_GROUP,k,v);
@@ -925,8 +1117,7 @@ public class EviLivePlugin extends Plugin {
     if(!CONFIG_GROUP.equals(e.getGroup()))return;
     if("panelTheme".equals(e.getKey())){if(panel!=null)panel.applyTheme(config.panelTheme());}
     else if(RISK_KEY.equals(e.getKey())||SHARE_KEY.equals(e.getKey())){if(panel!=null)panel.riskLevel(config.riskLevelV2(),config.maxTradeShare());}
-    // On or off: the journal re-reads the setting, so the import line appears or goes at once, not at the next packet.
-    else if("importBridgeHistory".equals(e.getKey())){PluginJournal j=journal;if(j!=null)j.importRequested();}
+    else if("importHistoryFile".equals(e.getKey())){HistoryImportFlow hf=historyFlow;if(hf!=null)hf.settingChanged();}
     else if(ShareInvite.CONFIG_KEY.equals(e.getKey())){if(panel!=null)panel.shareInvite(shareInviteShown());}
   }
   /** One of the sidebar's three risk buttons was pressed (Swing EDT).
@@ -938,11 +1129,11 @@ public class EviLivePlugin extends Plugin {
    *  bridge decides what it means. */
   void chooseRisk(RiskLevel level) {
     if(level==null)return;
-    java.util.function.BiConsumer<String,String> write=configWriter;
+    BiConsumer<String,String> write=configWriter;
     if(write!=null)write.accept(RISK_KEY,level.name());
     else if(configManager!=null)configManager.setConfiguration(CONFIG_GROUP,RISK_KEY,level.name());
     if(panel!=null)panel.riskLevel(level,config==null?null:config.maxTradeShare());
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
 
   @Subscribe public void onGameStateChanged(GameStateChanged e) {
@@ -954,7 +1145,7 @@ public class EviLivePlugin extends Plugin {
       tel.sessionEnd(String.valueOf(e.getGameState()));
       reset();
       // Only the login screen: a hop or a dropped connection is over in seconds, and saying "logged out" then would be wrong.
-      if(e.getGameState()==GameState.LOGIN_SCREEN)updatePanelEmpty(new EviLivePanel.State(STATE_LOGGED_OUT,false,LOGGED_OUT_BODY));
+      if(e.getGameState()==GameState.LOGIN_SCREEN){updatePanelEmpty(new EviLivePanel.State(STATE_LOGGED_OUT,false,LOGGED_OUT_BODY));viewsFor(null);}
     }
   }
   @Subscribe public void onGameTick(GameTick e) {
@@ -971,6 +1162,8 @@ public class EviLivePlugin extends Plugin {
     if(current==null)return;
     String currentEconomy=EconomyScope.of(client.getWorldType());
     if(profile!=null&&(!profile.equals(current)||!currentEconomy.equals(economy))){if(ready)enqueue(false);reset();}
+    // Every tick, not only once the login capture is made: until then a poll would suggest main-game trades on such a world.
+    separateEconomy=EconomyScope.separate(client.getWorldType());
     if(!ready) {
       if(++warmTicks<5)return; // Initial login emits temporary EMPTY slots. Never treat these as trades.
       try {
@@ -978,9 +1171,11 @@ public class EviLivePlugin extends Plugin {
         economy=currentEconomy;
         // Ordinary worlds retain the existing account pseudonym for compatibility.
         account=AccountIds.of(salt,profile,economy);
+        viewsFor(account);
         accountProfiles.put(account,profile);
         rememberLastProfile(profile);
         tellCharacterName();
+        historyTick();
         GrandExchangeOffer[] offers=client.getGrandExchangeOffers();
         if(offers==null || offers.length!=8)return;
         for(int i=0;i<8;i++)slots[i]=capture(i,offers[i],null,false);
@@ -990,27 +1185,20 @@ public class EviLivePlugin extends Plugin {
         for(int i=0;i<8;i++)tel.offer(null,slots[i],false,null,activityTick()); // what was standing at login: its real moments are not known, and it says so
       } catch(Exception ex){
         // Said once per client start: this used to be silent, and a login that never became ready looked like "EVI has nothing to say".
-        if(!loginFailureLogged){loginFailureLogged=true;log.warn("EVI Live: could not read the Grand Exchange at login; trying again every tick",ex);}
+        if(!loginFailureLogged){loginFailureLogged=true;log.warn(text("could-not-read"),ex);}
         reset();
       }
-    } else if(++ticks%15==0){tellCharacterName();enqueue(true);if(ticks%500==0)tel.alive();} // 500 ticks = 5 minutes
+    } else if(++ticks%15==0){tellCharacterName();historyTick();enqueue(true);if(ticks%500==0)tel.alive();} // 500 ticks = 5 minutes
   }
-  /** The account's character name to the journal (its import takes the flips kept under that name), once it is known.
-   *  Client thread (the local player is read here); the journal only stores it. Told again until it is known. */
-  private PluginJournal namedJournal;
-  private String namedAccount;
+  /** This account's character name, once the client knows it: the history import takes only trades under it. Client thread. */
   private void tellCharacterName() {
-    PluginJournal j=journal;
     String a=account;
-    if(j==null||a==null||(j==namedJournal&&a.equals(namedAccount)))return;
-    j.accountIdentity(a,profile,economy); // what this folder's salt was combined with: the import's old-salt match needs it
+    if(a==null||a.equals(knownNameAccount))return;
     try {
-      net.runelite.api.Player me=client.getLocalPlayer();
+      Player me=client.getLocalPlayer();
       String name=me==null?null:me.getName();
       if(name==null||name.trim().isEmpty())return;
-      j.characterName(a,name);
-      namedJournal=j;
-      namedAccount=a;
+      knownName=name;knownNameAccount=a;
     } catch(Exception ignored) { } // the name is only for the import; a failure tries again at the next packet
   }
   @Subscribe public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged e) {
@@ -1020,6 +1208,7 @@ public class EviLivePlugin extends Plugin {
     slots[i]=capture(i,e.getOffer(),old,true);
     tel.offer(old,slots[i],true,activityMarket(slots[i].itemId),activityTick());
     updateHeldForResale(old,slots[i]);
+    patientBidOfferChanged(old,slots[i]);
     refreshActiveSlotItemIds();
     enqueue(true);
   }
@@ -1079,24 +1268,26 @@ public class EviLivePlugin extends Plugin {
    *  they keep arriving: past InProcessEngine.STALE_PRICES_MS it says when they last did, and the dot is not green (review, 10 Oct). */
   static String inProcessStatus(long latestFetchedAtMs,long now) {
     if(latestFetchedAtMs<=0)return IN_PROCESS_WAITING;
-    String at=java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss",java.util.Locale.US)
-      .format(java.time.Instant.ofEpochMilli(latestFetchedAtMs).atZone(java.time.ZoneId.systemDefault()));
+    String at=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.US)
+      .format(Instant.ofEpochMilli(latestFetchedAtMs).atZone(ZoneId.systemDefault()));
     if(InProcessEngine.pricesStale(latestFetchedAtMs,now))return "OSRS Wiki prices last arrived at "+at+".";
     return "Connected to OSRS Wiki prices. Last update: "+at;
   }
   private void pollSuggestion(long generation) {
     if(!running || generation!=lifecycle)return;
+    // A world with its own Grand Exchange: nothing is asked, nothing stays fillable, and the card says why.
+    if(separateEconomy){forgetSuggestion();lastSellBreakEven=null;updatePanelEmpty(otherEconomyState());clearFurtherCards();return;}
     try {
       final String polledAccount=account; // the account this poll asks about
       final String query=suggestionQuery();
       final AnswerSource own=answers;
-      if(own==null){forgetSuggestion();updatePanelEmpty(unavailableState("EVI's built-in engine did not start. Details are in the client log."));return;}
-      importBridgePreferences();refreshBlockedSection();
+      if(own==null){forgetSuggestion();updatePanelEmpty(unavailableState(text("built-in-engine")));return;}
+      refreshBlockedSection();
       String json=own.get(query);
       if(!running || generation!=lifecycle)return;
       // The answer belongs to the account the QUERY named. A logout, hop or character switch while it was being
       // worked out makes it another moment's answer: drop it, the next poll (2 s) asks again for whoever is here now.
-      if(!java.util.Objects.equals(polledAccount,account))return;
+      if(!Objects.equals(polledAccount,account)||separateEconomy)return;
       InProcessEngine.Answer answer=own.lastAnswer();
       // Still working on this query and nothing to reuse: leave the sidebar exactly as it is (never blank it).
       if(json==null && own.lastGetStatus()==InProcessTransport.PENDING)return;
@@ -1120,12 +1311,14 @@ public class EviLivePlugin extends Plugin {
       // valid suggestion, or nothing) is left exactly as it was until the retry resolves.
       if(s!=null && s.persisted && !verifyPersistedHolding(s)) {
         unverifiableItemIds.add(s.itemId);
-        if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+        pollNow();
         return;
       }
       correctSellQuantityAgainstInventory(s);
       List<Suggestion> extras=r==null||r.additional==null?new ArrayList<>():new ArrayList<>(Arrays.asList(r.additional));
       s=applyPromotion(s,extras);
+      markBuyChoice(s,extras);
+      rememberPatientCards(s,extras);
       suggestionCache.setExtras(extras);
       suggestionCache.set(s);
       activityPoll(s,extras);
@@ -1136,12 +1329,14 @@ public class EviLivePlugin extends Plugin {
       String diagnosis=used!=null&&!used.buysReady
         // the buy tiers were not asked at all, so neither "nothing passes" nor the slot reserve is the reason
         ?(used.pricesStale?BUYS_PAUSED_STALE:BUYS_PAUSED)
+        :collectFirst(r==null?null:r.slots)
+        ?collectFirstMessage(collectableSlots)
         :r!=null&&r.slots!=null&&r.slots.buysHeldForExits
         ?sellReserveMessage(r.slots.sellSlotsOwed)
         :noSuggestionMessage(sourceIncludesMarket(),cushionOn(),freeSlots,collectableSlots,config.suggestionSource())
           +reachableMessage(r==null?null:r.reachable,setAsideCount());
       if(s==null)updatePanelEmpty(emptyState(used==null||used.buysReady,used!=null&&used.pricesStale,used==null?null:used.backfillLine,
-        r!=null&&r.slots!=null&&r.slots.buysHeldForExits,freeSlots,collectableSlots,diagnosis));
+        r!=null&&r.slots!=null&&r.slots.buysHeldForExits&&!collectFirst(r.slots),freeSlots,collectableSlots,diagnosis));
       else updatePanelSuggestion(s,null);
       // The session list is what shapes everything above it; kept on screen so it is never the
       // invisible reason a suggestion looks poor.
@@ -1150,6 +1345,8 @@ public class EviLivePlugin extends Plugin {
       // stays hidden; so does a default install, which never asks for more than one.
       if(panel!=null)panel.alsoSuggested(extras,s!=null&&"buy".equals(s.action));
       if(panel!=null)panel.profit(r==null?null:r.profit);
+      lastSellBreakEven=r==null?null:r.sellBreakEven;
+      lastSlotBids=r==null?null:r.slotBids;
       updatePanelOfferHint(activeOffers,r==null?null:r.slotPrices,r==null?null:r.slotFill,r==null?null:r.relistAdvice,r==null?null:r.sellBreakEven);
     } catch(Throwable ex){
       // Deliberately catches Throwable, not just Exception, and kept that way permanently: a
@@ -1184,14 +1381,14 @@ public class EviLivePlugin extends Plugin {
     skippedItemIds.clear();
     skipMemory.clear(); // this account's four-hour skips go too: the button promises "show them again"
     if(panel!=null)panel.skipped(0);
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
 
   /** How many items are set aside right now: the session's own exclusions plus this account's
    *  four-hour Skips, each item counted once. Drives the sidebar's "N items set aside" line, so an
    *  expired Skip drops out of the count on the next poll. */
   int setAsideCount() {
-    Set<Integer> all=new java.util.HashSet<>(skippedItemIds);
+    Set<Integer> all=new HashSet<>(skippedItemIds);
     all.addAll(skipMemory.active());
     return all.size();
   }
@@ -1202,6 +1399,31 @@ public class EviLivePlugin extends Plugin {
   // nothing EVI ranks changes; it is a display choice. It ends by itself once EVI stops offering the item (an offer placed
   // for it, a Skip, the market moving), so a stale choice can never hold the card.
   private volatile int promotedItemId=-1;
+  // THE PATIENT BID'S CHOICE (2 Dec 2026). A buy the stretched-price warning speaks about arrives with a patient bid beside
+  // its quote, and the card leads with the bid. "Buy now ... instead" on the card names the item here; while it does, that
+  // item's card, offer-box hint and hotkey use the quote. A display choice only: nothing EVI ranks changes. It ends by
+  // itself once no shown suggestion for that item carries a bid.
+  private volatile int buyNowItemId=-1;
+  // The running offers' items whose market price is stretched (the engine's slotBids), for the offer cards. Null: none.
+  private volatile SlotBid[] lastSlotBids;
+
+  /** Marks the suggestions the player chose to buy at the quote. Package-private for tests. */
+  void markBuyChoice(Suggestion main, List<Suggestion> extras) {
+    int want=buyNowItemId;
+    if(want<0)return;
+    boolean seen=false;
+    if(main!=null && main.itemId==want && main.hasPatientBid()){main.buyNow=true;seen=true;}
+    if(extras!=null)for(Suggestion e:extras)if(e!=null && e.itemId==want && e.hasPatientBid()){e.buyNow=true;seen=true;}
+    if(!seen)buyNowItemId=-1;
+  }
+
+  // Called only from the link under a card that has a patient bid (Swing EDT). Re-polls at once so the card follows.
+  private void chooseBuyPrice(Integer itemId, Boolean buyNow) {
+    if(itemId==null)return;
+    buyNowItemId=Boolean.TRUE.equals(buyNow)?itemId:-1;
+    tel.action(Boolean.TRUE.equals(buyNow)?"buy-now-instead":"patient-bid-instead",itemId);
+    pollNow();
+  }
 
   /** Swaps the clicked extra into the main slot, in place; returns the suggestion to show as the main card. Only over a BUY:
    *  a holding's sell is never displaced by a buy (the extras list draws buys only). Package-private for tests. */
@@ -1222,7 +1444,7 @@ public class EviLivePlugin extends Plugin {
   private void promoteSuggestion(int itemId) {
     promotedItemId=itemId;
     tel.action("promote-extra",itemId);
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
 
   private void skipSuggestion() {
@@ -1235,7 +1457,7 @@ public class EviLivePlugin extends Plugin {
     if(!skipMemory.skip(s.itemId))skippedItemIds.add(s.itemId);
     suggestionCache.set(null);
     updatePanelSuggestion(null,"Skipped for 4 hours. Checking for the next suggestion...");
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
   // Called only from the sidebar's "Reset" button beside the profit line (Swing EDT). Starts the count
   // from now; nothing about the journal or the flips changes, only where this one line counts from. The plugin keeps
@@ -1245,7 +1467,7 @@ public class EviLivePlugin extends Plugin {
     long now=System.currentTimeMillis();
     inProcessProfitSince=now;
     try{ConfigManager cm=configManager;if(cm!=null)cm.setConfiguration(CONFIG_GROUP,PROFIT_SINCE_KEY,String.valueOf(now));}catch(Exception ignored){}
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
   // Called only from the sidebar's "Block this item" button (Swing EDT). Skip made permanent: the item
   // is excluded for this session at once, and kept on THIS character's Block list (BlockedItems), which the engine reads
@@ -1265,7 +1487,7 @@ public class EviLivePlugin extends Plugin {
       ?"Blocked "+name+" on this character. EVI won't suggest buying it again; undo it under Blocked items. Checking for the next suggestion..."
       :"Set "+name+" aside for this session only: EVI could not save the block. Checking for the next suggestion...");
     if(saved)refreshBlockedSection();
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
+    pollNow();
   }
   // Called only from an Unblock button in the sidebar's Blocked items list (Swing EDT). Takes the item off THIS character's
   // list, lets it back into the session at once (Block also set it aside for the session), and re-polls so a buy of it can be
@@ -1273,28 +1495,14 @@ public class EviLivePlugin extends Plugin {
   void unblockItem(int itemId) {
     String p=currentProfile();
     if(p==null || !blockedItems.unblock(p,itemId)) {
-      if(panel!=null)panel.blockedNotice("EVI could not unblock that item just now. Try again once you are logged in.");
+      if(panel!=null)panel.blockedNotice(text("could-not-unblock"));
       return;
     }
     skippedItemIds.remove(itemId);
     if(panel!=null)panel.blockedNotice(null);
     refreshBlockedSection();
     if(panel!=null)panel.skipped(setAsideCount());
-    if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle));
-  }
-  /** The one-time import of the old companion app's preferences (blocked items per character, the profit reset once;
-   *  BridgePreferencesImport) under the trade-history import setting. On the poll thread (it may read one small file). Never throws. */
-  private void importBridgePreferences() {
-    try {
-      ConfigManager cm=configManager;
-      if(cm==null)return;
-      BridgePreferencesImport.Result r=BridgePreferencesImport.run(config.importBridgeHistory(),inProcessDir,currentProfile(),blockedItems,
-        new BridgePreferencesImport.Config(){
-          public String get(String profile,String key){return profile==null?cm.getConfiguration(CONFIG_GROUP,key):cm.getConfiguration(CONFIG_GROUP,profile,key);}
-          public void set(String profile,String key,String value){if(profile==null)cm.setConfiguration(CONFIG_GROUP,key,value);else cm.setConfiguration(CONFIG_GROUP,profile,key,value);}
-        },inProcessProfitSince,text->gson.fromJson(text,JsonElement.class),System.currentTimeMillis(),m->log.info(m),preferencesImportLogged);
-      if(r!=null && r.profitSince!=null)inProcessProfitSince=r.profitSince; // stored by the import; the engine reads this field
-    } catch(Exception ex){log.warn("EVI: the preferences import did not complete",ex);}
+    pollNow();
   }
   /** Redraws the sidebar's Blocked items list from this character's stored list (any thread). Names come from
    *  the item list the price layer already holds, never from a request; an item it does not know is named by its id. */
@@ -1303,11 +1511,11 @@ public class EviLivePlugin extends Plugin {
     if(pl==null)return;
     String p=currentProfile();
     List<Integer> ids=p==null?Collections.emptyList():blockedItems.all(p);
-    com.evi.live.market.ItemCatalog cat=null;
+    ItemCatalog cat=null;
     try{PriceDataService pd=prices;cat=pd==null?null:pd.snapshot().catalog;}catch(Exception ignored){}
     List<EviLivePanel.BlockedRow> rows=new ArrayList<>();
     for(int id:ids) {
-      com.evi.live.market.ItemCatalog.Item it=cat==null?null:cat.get(id);
+      ItemCatalog.Item it=cat==null?null:cat.get(id);
       rows.add(new EviLivePanel.BlockedRow(id,it==null||it.name==null||it.name.isEmpty()?"Item "+id:it.name));
     }
     pl.blockedItems(rows);
@@ -1361,7 +1569,7 @@ public class EviLivePlugin extends Plugin {
     if(s==null)return;
     tel.action("mine",s);
     if(!"sell".equals(s.action)) {
-      if(panel!=null)panel.suggestion("Personal use only applies to a \"you're holding this\" suggestion.");
+      if(panel!=null)panel.suggestion(text("personal-use-only"));
       return;
     }
     // A sell suggestion with no buy behind it comes from the idle-inventory setting: gear EVI only
@@ -1397,9 +1605,9 @@ public class EviLivePlugin extends Plugin {
     PluginJournal j=journal;final String acct=account;final InProcessEngine engine=inProcess;
     final boolean canSave=j!=null && (buyId!=null || com.evi.live.journal.Packet.id(acct));
     updatePanelSuggestion(null,!canSave
-      ?"Set aside for this session only: EVI could not save the mark just now. Checking for the next suggestion..."
+      ?text("set-aside-for")
       :buyId==null
-      ?"Marked as yours, not stock. EVI won't suggest selling it again. Checking for the next suggestion..."
+      ?text("marked-as-yours")
       :"Marked as personal use. Checking for the next suggestion...");
     if(running && sender!=null)sender.execute(()->{
       if(canSave){
@@ -1424,7 +1632,7 @@ public class EviLivePlugin extends Plugin {
     if(s==null)return;
     tel.action("gone",s);
     if(!"sell".equals(s.action) || s.buyId==null || s.buyId.isEmpty()) {
-      if(panel!=null)panel.suggestion("\"I don't have this anymore\" only applies to a \"you're holding this\" suggestion EVI can trace back to one specific buy.");
+      if(panel!=null)panel.suggestion(text("i-don-t"));
       return;
     }
     markNotHeld(s.itemId,s.buyId);
@@ -1437,7 +1645,7 @@ public class EviLivePlugin extends Plugin {
     // The plugin's own journal records the close (PluginJournal.closePosition, "sold-untracked").
     PluginJournal j=journal;final String acct=account;
     updatePanelSuggestion(null,j==null
-      ?"Set aside for this session only: EVI could not save the mark just now. Checking for the next suggestion..."
+      ?text("set-aside-for")
       :"Marked as no longer held. Checking for the next suggestion...");
     if(running && sender!=null)sender.execute(()->{
       if(j!=null)j.closePosition(acct,buyId);
@@ -1449,7 +1657,7 @@ public class EviLivePlugin extends Plugin {
   // when it's at its default/empty, so an untouched config with nothing active or skipped sends
   // an empty query, unchanged from before any of these existed.
   private String suggestionQuery() {
-    StringBuilder q=new StringBuilder();
+    var q = new StringBuilder();
     MinProfitTier minProfit=config.minProfitThreshold();
     if(minProfit!=null && minProfit.gp()>0)q.append("minProfit=").append(minProfit.gp());
     // Opt-in pre-buy safety check (EviLiveConfig.marginSafetyCushion(), off by default): tells the
@@ -1585,7 +1793,7 @@ public class EviLivePlugin extends Plugin {
       if(q.length()>0)q.append('&');
       q.append("slots=");
       boolean first=true;
-      for(Map.Entry<Integer,Integer> e:slotQuantities.entrySet()){if(!first)q.append(',');q.append(e.getKey()).append(':').append(e.getValue());first=false;}
+      for (var e :slotQuantities.entrySet()){if(!first)q.append(',');q.append(e.getKey()).append(':').append(e.getValue());first=false;}
     }
     // Session-only, not a config setting: an item you already bought and collected this session
     // that hasn't been resold yet (heldForResale, see updateHeldForResale()) -- sent so the bridge
@@ -1633,7 +1841,7 @@ public class EviLivePlugin extends Plugin {
       if(q.length()>0)q.append('&');
       q.append("includeInventory=1&inventory=");
       boolean first=true;
-      for(Map.Entry<Integer,Integer> e:sorted.entrySet()){if(!first)q.append(',');q.append(e.getKey()).append(':').append(e.getValue());first=false;}
+      for (var e :sorted.entrySet()){if(!first)q.append(',');q.append(e.getKey()).append(':').append(e.getValue());first=false;}
     }
     return q.toString();
   }
@@ -1641,7 +1849,7 @@ public class EviLivePlugin extends Plugin {
   // drops anything else rather than sending malformed data to the bridge.
   private static String sanitizeBlocklist(String raw) {
     if(raw==null || raw.isEmpty())return "";
-    StringBuilder out=new StringBuilder();
+    var out = new StringBuilder();
     for(String part:raw.split(",")) {
       String t=part.trim();
       if(t.isEmpty())continue;
@@ -1658,15 +1866,22 @@ public class EviLivePlugin extends Plugin {
   // "No eligible reviewed flip is currently profitable." -- wrong with market-wide suggestions on
   // (those were checked too), and silent about the margin-safety check, which in practice was the
   // thing skipping every candidate. Pure, so it's tested directly.
-  static String noSuggestionMessage(boolean includeMarket, boolean cushion) {
-    return noSuggestionMessage(includeMarket,cushion,-1,-1);
-  }
+  static String noSuggestionMessage(boolean includeMarket, boolean cushion) { return noSuggestionMessage(includeMarket,cushion,-1,-1); }
   // Stock sitting in the inventory with no sell placed has no slot to sell from. While the free
   // slots are only enough for those exits, EVI holds new buys back rather than filling the Grand
   // Exchange with purchases and leaving that stock stranded -- which is how capital gets stuck.
   // Deliberately NOT counting buys still in progress: a buy vacates its own slot when collected and
   // the sell goes straight into it, and counting them is exactly what once capped the player at four
   // slots out of eight. Pure, so it is tested directly. owed may be null from an older bridge.
+  /** The buy is held back with NOTHING owed a slot: every slot is taken and a finished offer waits to be collected.
+   *  The reserve sentence would say "selling 0 items" there, about a reserve that does not exist. Pure. */
+  static boolean collectFirst(SlotState s) { return s!=null&&s.buysHeldForExits&&s.sellSlotsOwed!=null&&s.sellSlotsOwed==0; }
+  /** What to say then. No slot total is named: free-to-play has three. Pure. */
+  static String collectFirstMessage(int collectable) {
+    return "Every Grand Exchange slot is in use, but "
+      +(collectable>1?collectable+" finished offers are waiting to be collected. Collect one":"a finished offer is waiting to be collected. Collect it")
+      +" and EVI will suggest again.";
+  }
   static String sellReserveMessage(Integer owed) {
     String count=owed==null?"the items you're holding with no sell placed yet"
       :owed+" item"+(owed==1?"":"s")+" you're holding with no sell placed yet";
@@ -1695,8 +1910,7 @@ public class EviLivePlugin extends Plugin {
     // A COUNT, not the hard-coded eight: free-to-play has three slots, so naming eight there states
     // a number the player can see is wrong. Negative means "not known yet" and changes nothing.
     if(freeSlots==0 && collectableSlots==0)
-      return "Every Grand Exchange slot is in use, so there is nowhere to place another offer."
-        +" EVI will suggest again as soon as one frees up.";
+      return text("every-grand-exchange");
     // The TOGGLE is checked before the source, and the order is the whole fix (6 Oct 2026). Checked
     // the other way round, Market only with the toggle off said "No market-wide pick passes your
     // settings" about a market check that never ran -- the bridge runs neither the history tier
@@ -1713,14 +1927,12 @@ public class EviLivePlugin extends Plugin {
     if(!includeMarket)
       // "passes your settings", not "worth flipping": the bar applied is the player's own (minimum
       // profit and the rest), so the sentence must not imply EVI judged the items unprofitable.
-      base="Nothing in your own trade history passes your settings right now, and \"Suggest from\" is set to"
-        +" Your history only. Choose another option there to search the whole Grand Exchange.";
+      base=text("nothing-in-your");
     else if(source==SuggestionSource.MARKET_ONLY)
       // Your history was not consulted, so do not mention it -- and name the lever that would.
-      base="No market-wide pick passes your settings right now. \"Suggest from\" is set to Market only,"
-        +" so your own trade history was not considered -- switch it to include that too.";
+      base=text("no-market-wide");
     else
-      base="Nothing passes your settings right now -- neither your own trade history nor a market-wide pick.";
+      base=text("nothing-passes-your");
     return cushion
       ?base+" \"Require margin above price noise\" is on, and it currently skips most candidates -- turn it off to see them."
       :base;
@@ -1743,10 +1955,10 @@ public class EviLivePlugin extends Plugin {
     // the headline alone could sit ABOVE the player's minimum ("Dragon javelin, at about 126,256 gp" under 100k, ~92k on
     // its usual prices). When the engine sends that lower steady total, both are said; absent, the sentences are unchanged.
     String worth=r.steadyProfit!=null&&r.steadyProfit>0&&r.steadyProfit<r.profit
-      ?String.format("%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
-      :String.format("%s, at about %,d gp",item,r.profit);
+      ?String.format(Locale.US,"%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
+      :String.format(Locale.US,"%s, at about %,d gp",item,r.profit);
     if(r.atMinimum!=null&&r.atMinimum>1)
-      return String.format(" Your minimum profit is what is filtering everything out: set it to %,d gp"
+      return String.format(Locale.US," Your minimum profit is what is filtering everything out: set it to %,d gp"
         +" and the best this cash stack can do right now is %s.",r.atMinimum,worth);
     return String.format(" Your minimum profit is what is filtering everything out: the best this cash stack"
       +" can do right now is %s. Lower the minimum to see trades like it.",worth);
@@ -1758,15 +1970,15 @@ public class EviLivePlugin extends Plugin {
   // filter. No skips: exactly the old sentence.
   static String reachableMessage(Reachable r, int setAside) {
     if(setAside<=0)return reachableMessage(r);
-    String left=(setAside==1?" 1 item you skipped is":String.format(" %,d items you skipped are",setAside))
+    String left=(setAside==1?" 1 item you skipped is":String.format(Locale.US," %,d items you skipped are",setAside))
       +" left out (\"Show skipped items again\" brings them back).";
     if(r==null||r.profit==null||r.profit<=0)return left;
     String item=r.name==null||r.name.isEmpty()?"the best trade EVI can see":r.name;
     String worth=r.steadyProfit!=null&&r.steadyProfit>0&&r.steadyProfit<r.profit
-      ?String.format("%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
-      :String.format("%s, at about %,d gp",item,r.profit);
+      ?String.format(Locale.US,"%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
+      :String.format(Locale.US,"%s, at about %,d gp",item,r.profit);
     if(r.atMinimum!=null&&r.atMinimum>1)
-      return left+String.format(" Of the rest, the best this cash stack can do right now is %s: set your minimum to %,d gp"
+      return left+String.format(Locale.US," Of the rest, the best this cash stack can do right now is %s: set your minimum to %,d gp"
         +" to see it.",worth,r.atMinimum);
     return left+String.format(" Of the rest, the best this cash stack can do right now is %s. Lower the minimum to see"
       +" trades like it.",worth);
@@ -1784,10 +1996,14 @@ public class EviLivePlugin extends Plugin {
   static final String STATE_WAITING="WAITING FOR PRICES";
   static final String STATE_COULD_NOT_CHECK="COULD NOT CHECK";
   static final String STATE_LOGGED_OUT="LOGGED OUT";
-  static final String LOGGED_OUT_BODY="Log in to see suggestions. EVI reads your Grand Exchange offers again when you do.";
+  static final String STATE_OTHER_ECONOMY="PRICES DO NOT APPLY HERE";
+  static final String OTHER_ECONOMY_BODY=text("other-economy-body");
+  /** The state for a world whose Grand Exchange is not the main game's. Not a fault, so not drawn as one. Pure. */
+  static EviLivePanel.State otherEconomyState(){return new EviLivePanel.State(STATE_OTHER_ECONOMY,false,OTHER_ECONOMY_BODY);}
+  static final String LOGGED_OUT_BODY=text("logged-out-body");
   /** Said under the bar while price history loads: holdings and advice speak from the first minute; only buys wait. */
   static final String STILL_WATCHED=" Offers you have placed are still watched.";
-  private static final java.util.regex.Pattern BACKFILL=java.util.regex.Pattern.compile("^(Loading price history|Price history): (\\d+) of (\\d+) hours\\. (.+)$");
+  private static final Pattern BACKFILL=Pattern.compile("^(Loading price history|Price history): (\\d+) of (\\d+) hours\\. (.+)$");
 
   /** The state for a poll that came back with no suggestion. {@code diagnosis} is the sentence the card always showed for
    *  it; the order of the cases is the order that sentence was chosen in (buys not asked at all, then the slot reserve, then
@@ -1797,7 +2013,7 @@ public class EviLivePlugin extends Plugin {
                                        int freeSlots, int collectableSlots, String diagnosis) {
     if(!buysReady) {
       if(pricesStale)return new EviLivePanel.State(STATE_STALE,true,diagnosis);
-      java.util.regex.Matcher m=backfillLine==null?null:BACKFILL.matcher(backfillLine);
+      Matcher m=backfillLine==null?null:BACKFILL.matcher(backfillLine);
       if(m==null||!m.matches())return new EviLivePanel.State(STATE_PAUSED,false,diagnosis);
       int done,total;
       try{done=Integer.parseInt(m.group(2));total=Integer.parseInt(m.group(3));}
@@ -1814,7 +2030,8 @@ public class EviLivePlugin extends Plugin {
         ?Character.toUpperCase(diagnosis.charAt(lead.length()))+diagnosis.substring(lead.length()+1):diagnosis;
       return new EviLivePanel.State(STATE_HOLDING_OFF,false,body);
     }
-    if(freeSlots==0&&collectableSlots==0)return new EviLivePanel.State(STATE_SLOTS,false,diagnosis);
+    // no free slot at all: with nothing to collect, or (not held for exits) with only a finished offer in the way
+    if(freeSlots==0)return new EviLivePanel.State(STATE_SLOTS,false,diagnosis);
     return new EviLivePanel.State(STATE_NOTHING,false,diagnosis);
   }
 
@@ -1861,12 +2078,12 @@ public class EviLivePlugin extends Plugin {
     // A sell that would lose GP right now is still shown -- it's the player's call -- but flagged
     // up front with its break-even price and the card turns orange, so it can't read like a normal flip.
     String warning=s.sellsAtLoss()
-      ?String.format("LOSS if sold now: about %,d gp.%s ",s.lossIfSoldNow,s.breakEvenPrice==null?"":String.format(" Break-even: %,d gp.",s.breakEvenPrice))
+      ?String.format(Locale.US,"LOSS if sold now: about %,d gp.%s ",s.lossIfSoldNow,s.breakEvenPrice==null?"":String.format(Locale.US," Break-even: %,d gp.",s.breakEvenPrice))
       :"";
     // The same sentence as before, kept as the fallback the panel shows whenever the bridge sends no
     // verdict -- an older bridge, or a pick nothing was measured about. Where there IS one, the panel
     // draws the card instead and this prose never appears.
-    panel.suggestion(s,warning+String.format("%s x%,d — buy %,d gp / sell %,d gp%s",s.name,s.quantity,s.buyPrice,s.sellPrice,s.reasoning==null||s.reasoning.isEmpty()?"":" — "+s.reasoning));
+    panel.suggestion(s,warning+String.format(Locale.US,"%s x%,d — buy %,d gp / sell %,d gp%s",s.name,s.quantity,s.buyPrice,s.sellPrice,s.reasoning==null||s.reasoning.isEmpty()?"":" — "+s.reasoning));
     panel.suggestionWarning(s.sellsAtLoss());
   }
   // How far an active offer's own set price may drift from today's market (buyPrice for a buy
@@ -1927,7 +2144,7 @@ public class EviLivePlugin extends Plugin {
   // fill says plainly that it is not promising one.
   private static String offerFillHint(ActiveOffer o, OfferFillEstimate fill) {
     if(fill==null || fill.likelyToFillInTime)return null;
-    return "A rough volume estimate, not a guarantee. Reprice, resize, or cancel if you need it sooner.";
+    return text("a-rough-volume");
   }
   /** The numbers for the card's own figures row: what the sentence above used to spell out. */
   private static String offerFillFigures(ActiveOffer o, OfferFillEstimate fill) {
@@ -1935,7 +2152,7 @@ public class EviLivePlugin extends Plugin {
     String pace=fill.estimatedFillMinutes<0
       ?"almost no recent trading"
       :"~"+formatMinutes(fill.estimatedFillMinutes)+" at recent volume";
-    return String.format("%,d remaining · %s",o.remaining,pace);
+    return String.format(Locale.US,"%,d remaining · %s",o.remaining,pace);
   }
   // Matches each still-in-progress offer (activeOffers, itself already excluding terminal ones --
   // see refreshActiveSlotItemIds) against the live price and fill estimate the bridge just returned
@@ -1947,8 +2164,8 @@ public class EviLivePlugin extends Plugin {
   private void updatePanelOfferHint(List<ActiveOffer> offers, Suggestion[] slotPrices, OfferFillEstimate[] slotFill, RelistAdvice[] relistAdvice,
                                     Map<String,Long> sellBreakEven) {
     if(panel==null)return;
-    if(offers.isEmpty() && (relistAdvice==null || relistAdvice.length==0)){panel.advice(java.util.Collections.emptyList());return;}
-    java.util.List<AdviceCard> cards=offerCards(offers,slotPrices,slotFill,relistAdvice,sellBreakEven,true);
+    if(offers.isEmpty() && (relistAdvice==null || relistAdvice.length==0)){panel.advice(Collections.emptyList());return;}
+    List<AdviceCard> cards=offerCards(offers,slotPrices,slotFill,relistAdvice,sellBreakEven,true,lastSlotBids);
     // Announce a NEW warning through RuneLite's own notifier, for the hold times where nobody is
     // looking at the sidebar. Recorded only after notifying, so a throw cannot silence it for ever.
     for(AdviceCard c:cardsToNotify(cards,config.notifyAdvice(),announcedAdvice)) {
@@ -1980,15 +2197,64 @@ public class EviLivePlugin extends Plugin {
    * fill hint speaks about). With {@code oneVoice} false (the companion app's rule, kept for the tests that pin the difference)
    * the drift hint speaks whatever the relist advice says.
    */
-  static java.util.List<AdviceCard> offerCards(List<ActiveOffer> offers, Suggestion[] slotPrices, OfferFillEstimate[] slotFill, RelistAdvice[] relistAdvice,
+  static List<AdviceCard> offerCards(List<ActiveOffer> offers, Suggestion[] slotPrices, OfferFillEstimate[] slotFill, RelistAdvice[] relistAdvice,
                                                Map<String,Long> sellBreakEven, boolean oneVoice) {
-    java.util.List<AdviceCard> cards=new java.util.ArrayList<>();
+    return offerCards(offers,slotPrices,slotFill,relistAdvice,sellBreakEven,oneVoice,null);
+  }
+
+  /** The label of the card a buy offer waiting at or above its item's usual price gets instead of "Priced under market". */
+  static final String PATIENT_BID_LABEL="Patient bid";
+
+  /**
+   * The patient bid a standing BUY offer is waiting at: the item's market price is stretched (the engine sent a slotBids
+   * entry for it) and the offer is priced at or above the item's usual price. Such an offer sits under the market ON
+   * PURPOSE, so "relist nearer the market" would tell the player to undo what the card advised. Null otherwise -- an
+   * offer priced below even the usual price keeps the ordinary line.
+   */
+  static SlotBid patientWait(ActiveOffer o, SlotBid[] slotBids) {
+    if(o==null || !o.buying || o.price<=0 || slotBids==null)return null;
+    for(SlotBid b:slotBids)if(b!=null && b.itemId==o.itemId && b.price>0 && b.message!=null && o.price>=b.price)return b;
+    return null;
+  }
+
+  /** The engine's notes that are about a buy offer, and the one about a sell that carries no offer price. */
+  private static final Set<String> BUY_NOTES=Set.of("Nobody selling","Margin gone","No fills yet","Part filled");
+  private static final String SELL_NOTE="Below break-even";
+
+  /**
+   * The running offer one of the engine's notes is about, so a click on its card can open it; null when it is about none. A
+   * note names only its item, so the side comes from what it says when the item is being bought AND sold at once; when even
+   * that does not tell, null (no arrow) rather than the wrong offer. Two offers on one side: the one at the note's own price,
+   * and null when the note carries none.
+   */
+  static ActiveOffer offerOf(RelistAdvice a, List<ActiveOffer> offers) {
+    if(a==null || offers==null || Boolean.TRUE.equals(a.holding))return null;
+    boolean buys=false,sells=false;
+    for(ActiveOffer o:offers)if(o.itemId==a.itemId){if(o.buying)buys=true;else sells=true;}
+    boolean buying;
+    if(a.offerPrice!=null || SELL_NOTE.equals(a.label))buying=false;
+    else if(BUY_NOTES.contains(a.label))buying=true;
+    else if(buys!=sells)buying=buys;
+    else return null;
+    ActiveOffer found=null;
+    for(ActiveOffer o:offers) {
+      if(o.itemId!=a.itemId || o.buying!=buying)continue;
+      if(a.offerPrice!=null && a.offerPrice.longValue()!=o.price)continue;
+      if(found!=null)return null; // more than one fits
+      found=o;
+    }
+    return found;
+  }
+
+  static List<AdviceCard> offerCards(List<ActiveOffer> offers, Suggestion[] slotPrices, OfferFillEstimate[] slotFill, RelistAdvice[] relistAdvice,
+                                               Map<String,Long> sellBreakEven, boolean oneVoice, SlotBid[] slotBids) {
+    List<AdviceCard> cards=new ArrayList<>();
     // Shown first: an offer that has been sitting is the thing most worth acting on.
     if(relistAdvice!=null)for(RelistAdvice advice:relistAdvice) {
       if(advice==null || advice.message==null || advice.message.isEmpty())continue;
       // A holding line keeps its lot, so the panel can offer Personal use / Gone on it; no other note carries one.
       cards.add(new AdviceCard(advice.level,advice.label,advice.name,advice.figures,advice.message,advice.itemId,
-        Boolean.TRUE.equals(advice.holding)?advice.buyId:null,advice.detail));
+        Boolean.TRUE.equals(advice.holding)?advice.buyId:null,advice.detail,offerOf(advice,offers)));
     }
     for(ActiveOffer o:offers) {
       Suggestion price=null;
@@ -2000,12 +2266,18 @@ public class EviLivePlugin extends Plugin {
       // The sentences are unchanged and still carry every figure; the card is a short way in, and the
       // sentence is one hover away. A drift the player can act on for free is the cheaper warning, so
       // a buy priced under the market reads as caution rather than as something going wrong.
+      SlotBid waiting=priceHint==null?null:patientWait(o,slotBids);
+      if(waiting!=null) {
+        cards.add(new AdviceCard("info",PATIENT_BID_LABEL,o.name,
+          price==null?null:String.format(Locale.US,"%,d yours \u00b7 %,d market",o.price,price.buyPrice),waiting.message,0,null,null,o));
+        priceHint=null;
+      }
       if(priceHint!=null)cards.add(new AdviceCard("caution",
         o.buying?"Priced under market":"Priced over market",o.name,
-        price==null?null:String.format("%,d yours \u00b7 %,d market",o.price,o.buying?price.buyPrice:price.sellPrice),
-        priceHint));
+        price==null?null:String.format(Locale.US,"%,d yours \u00b7 %,d market",o.price,o.buying?price.buyPrice:price.sellPrice),
+        priceHint,0,null,null,o));
       if(fillHint!=null)cards.add(new AdviceCard("caution","May not fill in time",o.name,
-        offerFillFigures(o,fill),fillHint));
+        offerFillFigures(o,fill),fillHint,0,null,null,o));
     }
     return cards;
   }
@@ -2032,9 +2304,12 @@ public class EviLivePlugin extends Plugin {
   // from Offer itself because an Offer instance is wholesale-replaced by capture() on every change
   // (see slots[]'s own doc), which is fine for slots[] (client-thread-only) but this one specifically
   // needs a cross-thread-safe reference, exactly like activeSlotItemIds just above it.
+  private void pollNow() { if(running && sender!=null)sender.execute(()->pollSuggestion(lifecycle)); }
+  @RequiredArgsConstructor
   static final class ActiveOffer {
-    final int itemId,remaining;final long price;final boolean buying;final String name;
-    ActiveOffer(int itemId,long price,boolean buying,String name,int remaining){this.itemId=itemId;this.price=price;this.buying=buying;this.name=name;this.remaining=remaining;}
+    /** The Grand Exchange slot; -1 when not known. */
+    final int slot;
+    final int itemId;final long price;final boolean buying;final String name;final int remaining;
   }
   // Immutable per-slot snapshot for the sidebar's "Active offers" list (see geOfferRows). state is
   // the raw GrandExchangeOfferState name (BUYING, SOLD, CANCELLED_BUY, ...); EviLivePanel turns it
@@ -2048,7 +2323,9 @@ public class EviLivePlugin extends Plugin {
   // lookupItemPrice in suggestions.mjs), and Gson populates only those three fields of a Suggestion,
   // leaving the rest (action, reasoning, etc.) at their defaults. See offerDriftHint for how these
   // get matched back up against activeOffers by itemId.
-  static class SuggestionResponse {Suggestion suggestion,openItemPrice;Suggestion[] additional;Suggestion[] slotPrices;OfferFillEstimate[] slotFill;RelistAdvice[] relistAdvice;SlotState slots;Profit profit;Reachable reachable;
+  /** The engine's slotBids entry: a running offer's item whose market buy price is stretched (engine/Stretch). */
+  static class SlotBid {int itemId;long price;long abovePct;String message;}
+  static class SuggestionResponse {Suggestion suggestion,openItemPrice;Suggestion[] additional;Suggestion[] slotPrices;SlotBid[] slotBids;OfferFillEstimate[] slotFill;RelistAdvice[] relistAdvice;SlotState slots;Profit profit;Reachable reachable;
     // Sent by the plugin's own engine: the break-even sell price of each of this account's live sells whose cost basis is
     // known, keyed by item id, for the one-voice rule (see offerCards). Null when the answer carries none.
     Map<String,Long> sellBreakEven;}
@@ -2083,12 +2360,10 @@ public class EviLivePlugin extends Plugin {
    *  paragraph to read. `message` is the full sentence and stays as the tooltip, so making the card
    *  small costs no explanation. `label` absent means an older bridge: the panel shows the sentence. */
   /** A stable identity for one warning about one item, so it is announced ONCE and not every poll. */
-  static String adviceKey(AdviceCard c) {
-    return c==null?"":(c.level+"|"+c.name+"|"+c.label);
-  }
+  static String adviceKey(AdviceCard c) { return c==null?"":(c.level+"|"+c.name+"|"+c.label); }
   /** The keys on screen now, so a warning that has cleared can fire again if it comes back. */
-  static java.util.Set<String> currentAdviceKeys(java.util.List<AdviceCard> cards) {
-    java.util.Set<String> keys=new java.util.HashSet<>();
+  static Set<String> currentAdviceKeys(List<AdviceCard> cards) {
+    Set<String> keys=new HashSet<>();
     if(cards!=null)for(AdviceCard c:cards)if(c!=null)keys.add(adviceKey(c));
     return keys;
   }
@@ -2105,8 +2380,8 @@ public class EviLivePlugin extends Plugin {
    *
    * Pure, and does NOT mutate the set -- the caller records what it announced.
    */
-  static java.util.List<AdviceCard> cardsToNotify(java.util.List<AdviceCard> cards, boolean enabled, java.util.Set<String> announced) {
-    java.util.List<AdviceCard> out=new java.util.ArrayList<>();
+  static List<AdviceCard> cardsToNotify(List<AdviceCard> cards, boolean enabled, Set<String> announced) {
+    List<AdviceCard> out=new ArrayList<>();
     if(!enabled || cards==null)return out;
     for(AdviceCard c:cards) {
       if(c==null || !"warn".equals(c.level))continue;
@@ -2129,13 +2404,14 @@ public class EviLivePlugin extends Plugin {
     // A note sent as a short line plus a tooltip detail (8 Oct 2026: crash notes): the panel draws `message` on the card and
     // keeps `detail` for the tooltip. Null on every other card, whose tooltip is its message as before.
     final String detail;
-    AdviceCard(String level, String label, String name, String figures, String message) {
-      this(level,label,name,figures,message,0,null);
-    }
-    AdviceCard(String level, String label, String name, String figures, String message, int itemId, String buyId) {
-      this(level,label,name,figures,message,itemId,buyId,null);
-    }
+    // The running offer this card is about (28 Dec 2026): a click on the card opens it, as a click on its row does. Null on a
+    // card about anything else (a holding, a crash note on an item with no offer), which then shows no arrow.
+    final ActiveOffer offer;
     AdviceCard(String level, String label, String name, String figures, String message, int itemId, String buyId, String detail) {
+      this(level,label,name,figures,message,itemId,buyId,detail,null);
+    }
+    AdviceCard(String level, String label, String name, String figures, String message, int itemId, String buyId, String detail, ActiveOffer offer) {
+      this.offer=offer;
       this.level=level; this.label=label; this.name=name; this.figures=figures; this.message=message;
       this.itemId=itemId; this.buyId=buyId==null||buyId.isEmpty()?null:buyId;
       this.detail=detail==null||detail.isEmpty()?null:detail;

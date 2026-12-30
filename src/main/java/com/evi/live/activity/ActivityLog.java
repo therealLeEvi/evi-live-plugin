@@ -1,31 +1,18 @@
 package com.evi.live.activity;
 
-import com.google.gson.JsonObject;
+import com.google.gson.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.ZonedDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
-import java.util.function.LongSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.*;
+import java.util.regex.*;
+import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import net.runelite.client.util.Filepath;
 
@@ -80,9 +67,7 @@ public final class ActivityLog {
   }
 
   /** {@code activity-<account>-<YYYY-MM>.jsonl} for the UTC month of {@code t}. */
-  static String fileName(String account, long t) {
-    return "activity-" + account + "-" + month(t) + ".jsonl";
-  }
+  static String fileName(String account, long t) { return "activity-" + account + "-" + month(t) + ".jsonl"; }
 
   static String month(long t) {
     ZonedDateTime z = Instant.ofEpochMilli(t).atZone(ZoneOffset.UTC);
@@ -99,12 +84,12 @@ public final class ActivityLog {
     try {
       if (closed || type == null || account == null || !ACCOUNT.matcher(account).matches()) return;
       final long t = clock.getAsLong();
-      final JsonObject line = new JsonObject();
+      var line = new JsonObject();
       line.addProperty("v", SCHEMA);
       line.addProperty("type", type);
       line.addProperty("t", t);
       if (sid != null) line.addProperty("sid", sid);
-      if (fields != null) for (Map.Entry<String, com.google.gson.JsonElement> e : fields.entrySet()) {
+      if (fields != null) for (var e : fields.entrySet()) {
         if (!line.has(e.getKey())) line.add(e.getKey(), e.getValue()); // the envelope's own names are never overwritten
       }
       try {
@@ -143,7 +128,7 @@ public final class ActivityLog {
     try {
       if (!dir.isDirectory()) return;
       List<Filepath> older = new ArrayList<>();
-      try (java.util.stream.Stream<Filepath> s = dir.walk(1)) {
+      try (Stream<Filepath> s = dir.walk(1)) {
         s.forEach(f -> {
           Matcher k = f.isFile() ? PLAIN.matcher(f.getFileName()) : null;
           if (k != null && k.matches() && k.group(1).equals(account) && !f.getFileName().equals(current)) older.add(f);
@@ -157,7 +142,7 @@ public final class ActivityLog {
           all = in.readAllBytes();
         }
         try (OutputStream out = gz.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-             GZIPOutputStream z = new GZIPOutputStream(out)) {
+             var z = new GZIPOutputStream(out)) {
           z.write(all);
         }
         f.deleteIfExists();
@@ -190,7 +175,7 @@ public final class ActivityLog {
   /** Tests only (it blocks): waits for everything queued so far. Never call on the client thread. */
   public boolean awaitIdle(long timeoutMs) throws InterruptedException {
     long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-    CountDownLatch done = new CountDownLatch(1);
+    var done = new CountDownLatch(1);
     while (true) {
       long left = deadline - System.nanoTime();
       if (left <= 0) return false;
@@ -205,7 +190,5 @@ public final class ActivityLog {
   }
 
   /** Tests only: runs {@code r} on the writer thread (to hold it while the queue fills). */
-  public void onWriter(Runnable r) {
-    executor.execute(r);
-  }
+  public void onWriter(Runnable r) { executor.execute(r); }
 }

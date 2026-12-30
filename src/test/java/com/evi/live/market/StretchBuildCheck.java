@@ -54,7 +54,7 @@ public final class StretchBuildCheck {
       boolean sawOldItem = false, sawOldItemGone = false;
       for (long after : new long[]{0, 1, 3, 30, 100, 250, 335, 336, 337, 400}) {
         long nowMs = (end + after * H + 600) * 1000;
-        Map<Integer, MarketAggregates.StretchBasis> want = MarketAggregates.stretchBasisAt(list, nowMs);
+        Map<Integer, MarketAggregates.StretchBasis> want = ListAggregates.stretchBasisAt(list, nowMs);
         Map<Integer, MarketAggregates.StretchBasis> got = MarketAggregates.build(archive, nowMs).stretch;
         if (!want.toString().equals(got.toString()))
           throw new AssertionError("build() stretch " + got + " differs from stretchBasisAt " + want + " at newest + " + after + "h");

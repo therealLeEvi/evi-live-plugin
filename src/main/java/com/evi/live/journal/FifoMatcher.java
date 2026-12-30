@@ -1,14 +1,8 @@
 package com.evi.live.journal;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import static com.evi.live.Texts.text;
+import lombok.*;
+import java.util.*;
 
 /**
  * Automatic FIFO matching with exact GE tax, ported from store.mjs ({@code computeAutoFlips},
@@ -27,41 +21,32 @@ public final class FifoMatcher {
   private FifoMatcher() {}
 
   /** A probe is filled within this many game ticks (store.mjs MARGIN_CHECK_TICKS). */
-  public static final int MARGIN_CHECK_TICKS = 2;
+  static final int MARGIN_CHECK_TICKS = 2;
   /** One game tick, for ordering a purchase by its first fill. */
-  public static final long GAME_TICK_MS = 600;
+  static final long GAME_TICK_MS = 600;
 
   /** A position the player said is gone (store.mjs closePosition): {reason, at}. */
-  public static final class Closed {
+  @RequiredArgsConstructor
+  static final class Closed {
     public final String reason;
     public final long at;
-
-    public Closed(String reason, long at) {
-      this.reason = reason;
-      this.at = at;
-    }
   }
 
   /** An automatic flip: one buy lot, fully sold (or, when closed, the part that was sold: partial). */
   public static final class AutoFlip {
-    public final String id;
-    public final String account;
+    public final String id, account;
     public final int itemId;
     public final String item;
-    public final long quantity;
-    public final long capital;
-    public final long netProceeds;
-    public final long profit;
-    public final Long firstBuy;
-    public final Long lastSell;
+    public final long quantity, capital, netProceeds, profit;
+    public final Long firstBuy, lastSell;
     public final double hold;
     public final String buyId;
     public final List<String> sellIds;
-    public final boolean exact;
+    final boolean exact;
     public final String source = "auto-fifo";
     /** True for the sold part of a closed lot; null otherwise (the JS object has no such key). */
-    public final Boolean partial;
-    public final String closedReason;
+    final Boolean partial;
+    final String closedReason;
 
     AutoFlip(Lot lot, long quantity, Boolean partial, String closedReason) {
       this.id = "auto:" + lot.offerId;
@@ -87,14 +72,10 @@ public final class FifoMatcher {
    * A SELL offer that ended while EVI was not watching ({@link Store}'s ended-unseen rule), with the packet ts at which it
    * was found gone. NEVER a sale: no flip, no profit, no FIFO match -- it only limits what an open lot may claim.
    */
-  public static final class EndedUnseen {
+  @RequiredArgsConstructor
+  static final class EndedUnseen {
     public final Offer offer;
     public final long at;
-
-    public EndedUnseen(Offer offer, long at) {
-      this.offer = offer;
-      this.at = at;
-    }
   }
 
   /**
@@ -102,72 +83,45 @@ public final class FifoMatcher {
    * offerId, price, when it was found gone, and how many of the lot's remaining units it covered (fewer than
    * {@code remaining} = partly covered).
    */
+  @RequiredArgsConstructor
   public static final class EndedUnseenMark {
     public final String sellId;
-    public final long price;
-    public final long at;
-    public final long quantity;
-
-    public EndedUnseenMark(String sellId, long price, long at, long quantity) {
-      this.sellId = sellId;
-      this.price = price;
-      this.at = at;
-      this.quantity = quantity;
-    }
+    public final long price, at, quantity;
   }
 
   /** A lot still (partly) held. unitCost is the real average paid, spent/filled, never the offer price. */
+  @RequiredArgsConstructor
   public static final class OpenPosition {
     public final String account;
     public final int itemId;
-    public final String item;
-    public final String buyId;
-    public final long remaining;
-    public final long totalQty;
+    public final String item, buyId;
+    public final long remaining, totalQty;
     public final Long firstSeen;
     public final double unitCost;
     public final boolean partiallySold;
     /** Non-null only when a sell listing that may have held this lot ended unseen (the JS object has no key otherwise). */
     public final EndedUnseenMark endedUnseen;
-
-    public OpenPosition(String account, int itemId, String item, String buyId, long remaining, long totalQty, Long firstSeen,
-                        double unitCost, boolean partiallySold) {
-      this(account, itemId, item, buyId, remaining, totalQty, firstSeen, unitCost, partiallySold, null);
-    }
-
-    public OpenPosition(String account, int itemId, String item, String buyId, long remaining, long totalQty, Long firstSeen,
-                        double unitCost, boolean partiallySold, EndedUnseenMark endedUnseen) {
-      this.endedUnseen = endedUnseen;
-      this.account = account;
-      this.itemId = itemId;
-      this.item = item;
-      this.buyId = buyId;
-      this.remaining = remaining;
-      this.totalQty = totalQty;
-      this.firstSeen = firstSeen;
-      this.unitCost = unitCost;
-      this.partiallySold = partiallySold;
-    }
+    /**
+     * The part of this lot already sold, with the matcher's own figures (what those units cost, what came back after tax),
+     * or null when none of it is sold. NOT a flip: it is in no flip list and no profit total counts it until the lot is
+     * finished or closed. Plugin-side only (the JS object has no such key); the item view's Ledger shows it.
+     */
+    public final AutoFlip soldSoFar;
   }
 
   /** A sale matching cannot account for: the offer itself, plus how much of it and why. */
+  @RequiredArgsConstructor
   public static final class UnmatchedSell {
     public final Offer offer;
     /** Null when no part could be matched because the sale had no usable tax calculation. */
     public final Long unmatchedQty;
     public final String reason;
-
-    UnmatchedSell(Offer offer, Long unmatchedQty, String reason) {
-      this.offer = offer;
-      this.unmatchedQty = unmatchedQty;
-      this.reason = reason;
-    }
   }
 
   public static final class Result {
     public final List<AutoFlip> flips;
     public final List<OpenPosition> openPositions;
-    public final List<UnmatchedSell> unmatchedSells;
+    final List<UnmatchedSell> unmatchedSells;
 
     Result(List<AutoFlip> flips, List<OpenPosition> openPositions, List<UnmatchedSell> unmatchedSells) {
       this.flips = Collections.unmodifiableList(flips);
@@ -176,8 +130,8 @@ public final class FifoMatcher {
     }
   }
 
-  static final String NO_TAX = "No usable tax calculation for this sale (pre-tax-era or invalid data)";
-  static final String OVERSOLD = "Sold quantity exceeds every known preceding buy for this account/item -- likely a buy observed only partway through, or stock held before EVI started watching";
+  static final String NO_TAX = text("no-tax");
+  static final String OVERSOLD = text("oversold");
 
   private static final class Lot {
     final String offerId, account, item;
@@ -229,17 +183,13 @@ public final class FifoMatcher {
    * a buy can be collected and sold while the rest is still open. NaN only when the offer carries no time
    * at all, which the sort then treats as equal to everything, as JS does.
    */
-  public static double availableAt(Offer o) {
+  static double availableAt(Offer o) {
     Long completed = o.completedAt != null ? o.completedAt : o.firstSeen;
     if ("buy".equals(o.side()) && o.ticksToFill != null && o.ticksToFill >= 0 && o.firstSeen != null) {
       double first = (double) o.firstSeen + (double) o.ticksToFill * GAME_TICK_MS;
       return completed == null ? Double.NaN : Math.min(first, (double) completed);
     }
     return completed == null ? Double.NaN : (double) completed;
-  }
-
-  public static Result computeAutoFlips(List<Offer> offers, Map<String, Closed> closed) {
-    return computeAutoFlips(offers, closed, Collections.emptyList());
   }
 
   /** One vanished listing's units still to hand out to the lots. */
@@ -254,22 +204,6 @@ public final class FifoMatcher {
   }
 
   /**
-   * computeAutoFlips with the sells that ENDED UNSEEN: never sales; after matching, each one's listed quantity ({@code total}:
-   * every unit left the bag when listed) is handed, oldest listing first, to the open lots of the same account and item that
-   * existed when it was listed, oldest lot first. A lot that receives any carries {@link EndedUnseenMark} with the FIRST
-   * listing that covered it and the units covered.
-   *
-   * <p>An ended-unseen BUY in the same list (the maintainer's decision, 8 Oct 2026) is different: its FILLED units, as last seen, were certainly
-   * bought, so they become an ordinary lot exactly as a cancelled part-filled buy's do -- the same filters (knownStart,
-   * filled &gt; 0, not a margin check), cost basis spent/filled, ordered as though it had finished at its last sighting
-   * ({@code updated}). Added to its item's group AFTER every completed offer, as store.mjs does. The caller leaves out buys it
-   * would leave out of {@code offers} (manually matched, or marked personal use).
-   */
-  public static Result computeAutoFlips(List<Offer> offers, Map<String, Closed> closed, List<EndedUnseen> endedUnseen) {
-    return computeAutoFlips(offers, closed, endedUnseen, Collections.emptyList());
-  }
-
-  /**
    * As above, with {@code listings}: every offer the journal has seen, any side and state (store.mjs passes
    * {@code [...this.offers.values()]}), used only to tell whether a vanished listing was REPLACED (the maintainer, 27 Oct
    * 2026): it stops covering anything once a LATER sell listing of the same account and item -- first seen after the
@@ -277,7 +211,7 @@ public final class FifoMatcher {
    * still running had filled). Everything was put back on the market, so the vanished listing cannot have sold any of it;
    * a smaller relist proves nothing and leaves the mark. Empty: nothing is replaced, the 8 Oct behaviour.
    */
-  public static Result computeAutoFlips(List<Offer> offers, Map<String, Closed> closed, List<EndedUnseen> endedUnseen,
+  static Result computeAutoFlips(List<Offer> offers, Map<String, Closed> closed, List<EndedUnseen> endedUnseen,
                                         List<Offer> listings) {
     Set<String> unseenIds = new HashSet<>();
     if (endedUnseen != null) for (EndedUnseen e : endedUnseen) if (e != null) unseenIds.add(e.offer.offerId);
@@ -286,7 +220,7 @@ public final class FifoMatcher {
       if (s == null || !"sell".equals(s.offer.side()) || !(s.offer.total > 0)) continue;
       vanished.computeIfAbsent(s.offer.account + " " + s.offer.itemId, k -> new ArrayList<>()).add(new Vanished(s));
     }
-    for (List<Vanished> list : vanished.values())
+    for (var list : vanished.values())
       list.sort((a, b) -> Js.compare(seen(a.s.offer), seen(b.s.offer))); // stable, like V8's
     Map<String, List<Offer>> groups = new LinkedHashMap<>();
     for (Offer o : offers) {
@@ -306,7 +240,7 @@ public final class FifoMatcher {
     List<AutoFlip> flips = new ArrayList<>();
     List<OpenPosition> open = new ArrayList<>();
     List<UnmatchedSell> unmatched = new ArrayList<>();
-    for (List<Offer> list : groups.values()) {
+    for (var list : groups.values()) {
       List<Offer> sorted = new ArrayList<>(list);
       sorted.sort((a, b) -> Js.compare(availableAt(a), availableAt(b))); // List.sort is stable, like V8's
       List<Lot> lots = new ArrayList<>();
@@ -325,7 +259,7 @@ public final class FifoMatcher {
           lots.add(new Lot(o, at));
           continue;
         }
-        Tax.Proceeds proceeds = Tax.saleProceeds(o);
+        var proceeds = Tax.saleProceeds(o);
         if (proceeds == null) {
           unmatched.add(new UnmatchedSell(o, null, NO_TAX));
           continue;
@@ -376,7 +310,8 @@ public final class FifoMatcher {
         }
         EndedUnseenMark mark = first == null ? null : new EndedUnseenMark(first.offer.offerId, first.offer.price, first.at, lot.remaining - need);
         open.add(new OpenPosition(lot.account, lot.itemId, lot.item, lot.offerId, lot.remaining,
-          lot.totalQty, lot.firstSeen, lot.unitCost, lot.remaining < lot.totalQty, mark));
+          lot.totalQty, lot.firstSeen, lot.unitCost, lot.remaining < lot.totalQty, mark,
+          lot.remaining < lot.totalQty ? new AutoFlip(lot, lot.totalQty - lot.remaining, null, null) : null));
       }
     }
     return new Result(flips, open, unmatched);
@@ -397,9 +332,7 @@ public final class FifoMatcher {
   }
 
   /** An offer's firstSeen as JS reads it: NaN when absent, so every comparison with it is false. */
-  private static double seen(Offer o) {
-    return o.firstSeen == null ? Double.NaN : (double) o.firstSeen;
-  }
+  private static double seen(Offer o) { return o.firstSeen == null ? Double.NaN : (double) o.firstSeen; }
 
   private static void soldPart(Lot lot, Map<String, Closed> closed, List<AutoFlip> flips) {
     long qty = lot.totalQty - lot.remaining;
@@ -407,14 +340,14 @@ public final class FifoMatcher {
   }
 
   /** What the profit total does not include, in counts and GP (store.mjs dataHealthOf). Nothing estimated. */
-  public static final class DataHealth {
+  static final class DataHealth {
     public final int openPositions;
-    public final long openCost;
-    public final List<Integer> openItemIds;
+    final long openCost;
+    final List<Integer> openItemIds;
     public final int unmatchedSales;
-    public final long unmatchedGross;
-    public final int personalUseSales;
-    public final long personalUseGross;
+    final long unmatchedGross;
+    final int personalUseSales;
+    final long personalUseGross;
 
     DataHealth(int openPositions, long openCost, List<Integer> openItemIds, int unmatchedSales, long unmatchedGross,
                int personalUseSales, long personalUseGross) {
@@ -433,7 +366,7 @@ public final class FifoMatcher {
    * unmatched sale (oldest first) is attributed to flagged buys of the SAME account and item placed before
    * it, never more units than those buys bought.
    */
-  public static DataHealth dataHealthOf(Result auto, List<Offer> personalUseBuys) {
+  static DataHealth dataHealthOf(Result auto, List<Offer> personalUseBuys) {
     double openCost = 0;
     for (OpenPosition p : auto.openPositions) openCost += p.unitCost > 0 && p.remaining > 0 ? p.unitCost * p.remaining : 0;
     Map<String, List<double[]>> pools = new HashMap<>(); // {at, left}

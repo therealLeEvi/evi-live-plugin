@@ -2,9 +2,7 @@ package com.evi.live.engine;
 
 import com.evi.live.journal.Offer;
 import com.evi.live.market.HourBucket;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -33,17 +31,12 @@ public final class SafetyChecks {
    * runs). {@code crashing}: the crash watch's {@code isCrashing(candidate.itemId)} (null: not crashing, or no watch);
    * {@code thin}: the thin-market index, or null when the archive is too short to have one.
    */
-  public static SellSupport.Result precheck(Pick candidate, CrashWatch.Crash crashing, ThinMarket.Index thin, Double targetDurationMinutes) {
-    if (crashing != null) {
-      SellSupport.Detail d = new SellSupport.Detail(null, null, null, null, false, null, null);
-      d.crashing = true;
-      return new SellSupport.Result(false, "Warning: " + CrashWatch.crashMessage(crashing, candidate.name, null), d);
-    }
+  static SellSupport.Result precheck(Pick candidate, ThinMarket.Index thin, Double targetDurationMinutes) {
     if (thin != null) {
       String note = ThinMarket.note(thin.get(candidate.itemId), candidate.name, (double) ThinMarket.windowFor(targetDurationMinutes),
         (double) candidate.quantity, (double) thin.hours);
       if (note != null) {
-        SellSupport.Detail d = new SellSupport.Detail(null, null, null, null, false, null, null);
+        var d = new SellSupport.Detail(null, null, null, null, false, null, null);
         d.thinMarket = true;
         return new SellSupport.Result(false, note, d);
       }
@@ -61,14 +54,14 @@ public final class SafetyChecks {
    * tier-safety-fill-sentence, where another account's sixteen fills give the sentence. Pass {@code store.offers()} here,
    * never a view's offers.
    */
-  public static List<Offer> watchedOffers(Collection<Offer> allAccountsJournalOffers) {
+  static List<Offer> watchedOffers(Collection<Offer> allAccountsJournalOffers) {
     List<Offer> out = new ArrayList<>();
     for (Offer o : allAccountsJournalOffers) if (o.knownStart && o.firstSeen != null) out.add(o);
     return out;
   }
 
   /** The archive read the fill model needs: from an hour before the earliest watched offer, in seconds. */
-  public static double fillModelFrom(List<Offer> watched) {
+  static double fillModelFrom(List<Offer> watched) {
     double min = Double.POSITIVE_INFINITY;
     for (Offer o : watched) min = Math.min(min, o.firstSeen);
     return Math.floor(min / 1000) - 3600;
@@ -79,7 +72,7 @@ public final class SafetyChecks {
    * the reasoning unchanged otherwise. {@code volumes}: the pick's row of the latest hour; the window is the player's pace,
    * or a day without one.
    */
-  public static String fillSentence(String reasoning, FillModel.Model model, Pick pick, VolumeRow volumes, Double targetDurationMinutes) {
+  static String fillSentence(String reasoning, FillModel.Model model, Pick pick, VolumeRow volumes, Double targetDurationMinutes) {
     double window = targetDurationMinutes != null ? targetDurationMinutes : 1440;
     String sentence = FillModel.fillChanceSentence(FillModel.fillChance(model, pick.quantity, volumes, window), window);
     return sentence == null ? reasoning : (reasoning == null ? "" : reasoning) + " " + sentence;
@@ -91,7 +84,7 @@ public final class SafetyChecks {
    * The fill-history statement for whichever buy pick survived: appended once, never when a warning (or an earlier
    * statement) already carries the figures. {@code stats}: the pick's thin-market reading (null: none -- nothing appended).
    */
-  public static String withThinContext(String reasoning, ThinMarket.Stats stats, Pick pick, Double targetDurationMinutes) {
+  static String withThinContext(String reasoning, ThinMarket.Stats stats, Pick pick, Double targetDurationMinutes) {
     if (stats == null) return reasoning;
     String context = ThinMarket.context(stats, (double) ThinMarket.windowFor(targetDurationMinutes), (double) pick.quantity);
     String r = reasoning == null ? "" : reasoning;

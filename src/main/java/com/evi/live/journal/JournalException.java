@@ -5,7 +5,5 @@ package com.evi.live.journal;
  * bridge sends it to the player as {@code {error: message}} and the wording is a considered thing.
  */
 public final class JournalException extends RuntimeException {
-  public JournalException(String message) {
-    super(message);
-  }
+  JournalException(String message) { super(message); }
 }

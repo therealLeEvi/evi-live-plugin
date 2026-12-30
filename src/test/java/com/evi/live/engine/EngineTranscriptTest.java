@@ -8,6 +8,7 @@ import com.evi.live.journal.StoreState;
 import com.evi.live.journal.TranscriptDriver;
 import com.evi.live.market.HourBucket;
 import com.evi.live.market.ItemCatalog;
+import com.evi.live.market.ListAggregates;
 import com.evi.live.market.MarketAggregates;
 import com.evi.live.market.WikiJson;
 import com.google.gson.JsonArray;
@@ -221,8 +222,8 @@ public final class EngineTranscriptTest {
     Engine.Prefs prefs = Engine.Prefs.fromJson(boot.get("preferences"));
     // The bridge's per-process market state, per transcript: the crash watch (reading the 1h archive, its five-minute
     // window starting EMPTY) and the player fill model's hourly cache.
-    CrashWatch.Watch watch = new CrashWatch.Watch(from -> MarketAggregates.readArchive(archiveOrEmpty, (long) from, Long.MAX_VALUE), from -> new ArrayList<>(), null);
-    FillModelCache fill = new FillModelCache(from -> MarketAggregates.readArchive(archiveOrEmpty, from, Long.MAX_VALUE));
+    CrashDetection.Watch watch = new CrashDetection.Watch(from -> ListAggregates.readArchive(archiveOrEmpty, (long) from, Long.MAX_VALUE), from -> new ArrayList<>(), null);
+    FillModelCache fill = new FillModelCache(from -> ListAggregates.readArchive(archiveOrEmpty, from, Long.MAX_VALUE));
     int[] fed = {0};
     TranscriptDriver d = new TranscriptDriver(name);
     d.boot(null, boot.get("preferences"));
@@ -258,7 +259,7 @@ public final class EngineTranscriptTest {
    */
   static Engine.Prefs prefsAt(Engine.Prefs boot, TranscriptDriver d) {
     java.util.List<Integer> blocked = d.blockedNow();
-    return blocked == null ? boot : new Engine.Prefs(boot.focus, blocked, boot.spread, boot.captureCap, boot.gearHalfTax);
+    return blocked == null ? boot : new Engine.Prefs(boot.focus, blocked, boot.spread, boot.captureCap, boot.gearHalfTax, boot.biggerShare40);
   }
 
   /**
@@ -275,11 +276,11 @@ public final class EngineTranscriptTest {
     if (!java.util.Objects.equals(mine == null ? null : new java.util.TreeSet<>(mine), bridge == null ? null : new java.util.TreeSet<>(bridge)))
       throw new AssertionError(where + ": the plugin's per-character Block list " + mine + " is not the bridge's machine-wide " + bridge
         + " -- assert this per-account difference explicitly");
-    return mine == null ? boot : new Engine.Prefs(boot.focus, mine, boot.spread, boot.captureCap, boot.gearHalfTax);
+    return mine == null ? boot : new Engine.Prefs(boot.focus, mine, boot.spread, boot.captureCap, boot.gearHalfTax, boot.biggerShare40);
   }
 
   /** The market snapshot as the bridge's caches held it at {@code at}. */
-  static Engine.MarketData market(long at, List<HourBucket> archive, List<String[]> wikiAt, CrashWatch.Watch watch, Engine.FillModelSource fill) throws IOException {
+  static Engine.MarketData market(long at, List<HourBucket> archive, List<String[]> wikiAt, CrashDetection.Watch watch, Engine.FillModelSource fill) throws IOException {
     Engine.MarketData m = new Engine.MarketData();
     String latest = null, hour = null, mapping = null;
     for (String[] w : wikiAt) {
@@ -290,19 +291,19 @@ public final class EngineTranscriptTest {
     m.latest = latest == null ? null : WikiJson.latest(latest);
     m.latestHour = hour == null ? null : WikiJson.hour(hour);
     m.catalog = mapping == null ? null : ItemCatalog.parse(mapping);
-    m.typicalVolumes = archive == null ? Collections.emptyMap() : MarketAggregates.typicalVolumesAt(archive, at);
-    m.rankPrices = archive == null ? Collections.emptyMap() : MarketAggregates.robustPricesAt(archive, at);
-    m.stretch = archive == null ? Collections.emptyMap() : MarketAggregates.stretchBasisAt(archive, at);
-    m.patience = archive == null ? Collections.emptyMap() : MarketAggregates.patienceBasisAt(archive, at);
+    m.typicalVolumes = archive == null ? Collections.emptyMap() : ListAggregates.typicalVolumesAt(archive, at);
+    m.rankPrices = archive == null ? Collections.emptyMap() : ListAggregates.robustPricesAt(archive, at);
+    m.stretch = archive == null ? Collections.emptyMap() : ListAggregates.stretchBasisAt(archive, at);
+    m.patience = archive == null ? Collections.emptyMap() : ListAggregates.patienceBasisAt(archive, at);
     m.recentHours = archive == null ? new ArrayList<>() : archive;
-    m.thin = archive == null ? null : SafetyChecks.thinIndex(MarketAggregates.readArchive(archive, Math.floorDiv(at, 1000) - 14 * 86400L, Long.MAX_VALUE));
+    m.thin = archive == null ? null : SafetyChecks.thinIndex(ListAggregates.readArchive(archive, Math.floorDiv(at, 1000) - 14 * 86400L, Long.MAX_VALUE));
     m.crashWatch = watch;
     m.fillModel = fill;
     return m;
   }
 
   private static void poll(String where, long at, String query, JsonObject response, Store store, Long profitSince, List<HourBucket> archive, List<Wiki> wiki,
-                           Engine.Prefs prefs, CrashWatch.Watch watch, FillModelCache fill) throws IOException {
+                           Engine.Prefs prefs, CrashDetection.Watch watch, FillModelCache fill) throws IOException {
     polls++;
     check(response.get("status").getAsInt() == 200, where + ": the bridge answered " + response.get("status"));
     JsonObject body = response.getAsJsonObject("body");

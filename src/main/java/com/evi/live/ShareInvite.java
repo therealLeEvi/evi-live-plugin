@@ -1,28 +1,16 @@
 package com.evi.live;
 
-import com.evi.live.journal.PluginFolder;
-import com.evi.live.journal.TradeLogExport;
-import java.awt.BorderLayout;
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.Window;
-import java.util.List;
-import java.util.Locale;
-import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
-import javax.swing.JComponent;
-import javax.swing.JDialog;
-import javax.swing.JPanel;
-import javax.swing.JTextArea;
-import javax.swing.JTextField;
-import javax.swing.SwingUtilities;
-import javax.swing.WindowConstants;
+import static com.evi.live.Texts.text;
+import static com.evi.live.Ui.*;
+
+import com.evi.live.journal.*;
+import java.awt.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.swing.*;
 import javax.swing.text.DefaultCaret;
-import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.FontManager;
+import net.runelite.client.ui.*;
+import java.util.List;
 
 /**
  * Voluntary trade-log sharing (9 Oct 2026, the maintainer's decision and approved mock; SELF-CONTAINED-PLAN, the 9 Oct bullets).
@@ -49,18 +37,15 @@ final class ShareInvite {
 
   static final String CONFIRM_TITLE = "Share your trade log";
   static final List<String> CONFIRM_TEXT = List.of(
-    "This saves a file on your computer that you can open, read and send yourself. EVI never uploads anything.",
-    "It contains: every Grand Exchange offer EVI saw (item, buy or sell, price, quantity, how much filled, when, and whether it was "
-      + "cancelled), EVI's suggested price when it suggested that item, and your finished flips with their profit or loss.",
-    "It does not contain: your account, character name, cash stack or bank.",
-    "Times are exact, because that is what makes the data useful. On a rarely traded item, someone watching that item could still "
-      + "recognise a trade by its time.");
+    text("this-saves-a"),
+    text("it-contains-every"),
+    text("it-does-not"),
+    text("times-are-exact"));
   static final String CONFIRM_SAVE = "Save file";
   static final String CONFIRM_CANCEL = "Cancel";
 
   static final String SAVED_TITLE = "Trade log saved";
-  static final String SHARE_WHERE = "To share it, go to #share-your-log on the EVI Discord (discord.gg/gFcEBHknVN), press Create Ticket "
-    + "and upload the file in the private channel that opens. Thank you, it really helps.";
+  static final String SHARE_WHERE = text("share-where");
   static final String COPIED = "The location is copied to your clipboard. ";
   static final String OK = "OK";
 
@@ -72,25 +57,19 @@ final class ShareInvite {
   }
 
   /** "Saved 1,234 offers and 56 flips to:" -- the real counts, grouped the US way whatever the machine's locale. */
-  static String savedCounts(int offers, int flips) {
-    return String.format(Locale.US, "Saved %,d offers and %,d flips to:", offers, flips);
-  }
+  static String savedCounts(int offers, int flips) { return String.format(Locale.US, "Saved %,d offers and %,d flips to:", offers, flips); }
 
   /** The file as a player finds it, relative to their home folder (the folder's name from PluginFolder, never typed here). */
-  static String displayPath(String fileName) {
-    return PluginFolder.PATH + "/" + TradeLogExport.SHARE_DIR + "/" + fileName;
-  }
+  static String displayPath(String fileName) { return PluginFolder.PATH + "/" + TradeLogExport.SHARE_DIR + "/" + fileName; }
 
   /** The saved dialog's closing paragraph: the clipboard sentence only when the copy worked. */
-  static String savedClosing(boolean copied) {
-    return (copied ? COPIED : "") + SHARE_WHERE;
-  }
+  static String savedClosing(boolean copied) { return (copied ? COPIED : "") + SHARE_WHERE; }
 
   /** The failure dialog's text: what failed and why, never a stack trace. */
   static String failedText(Throwable error) {
     Throwable t = error;
-    while (t.getCause() != null && (t instanceof java.util.concurrent.CompletionException
-      || t instanceof java.util.concurrent.ExecutionException)) t = t.getCause();
+    while (t.getCause() != null && (t instanceof CompletionException
+      || t instanceof ExecutionException)) t = t.getCause();
     String why = t.getMessage();
     if (why == null || why.trim().isEmpty()) why = t.getClass().getSimpleName();
     return "The trade log could not be saved: " + why;
@@ -109,7 +88,7 @@ final class ShareInvite {
   static void saved(Component parent, int offers, int flips, String fileName, boolean copied) {
     JPanel body = body();
     body.add(paragraph(savedCounts(offers, flips)));
-    JTextField path = new JTextField(displayPath(fileName));
+    var path = new JTextField(displayPath(fileName));
     path.setEditable(false);
     path.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
     path.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -117,8 +96,8 @@ final class ShareInvite {
     path.setCaretColor(ColorScheme.LIGHT_GRAY_COLOR);
     path.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR),
       BorderFactory.createEmptyBorder(4, 6, 4, 6)));
-    path.setAlignmentX(Component.LEFT_ALIGNMENT);
-    path.setMaximumSize(new Dimension(Integer.MAX_VALUE, path.getPreferredSize().height));
+    left(path);
+    fullWidth(path);
     body.add(path);
     body.add(Box.createVerticalStrut(6));
     body.add(paragraph(savedClosing(copied)));
@@ -136,13 +115,13 @@ final class ShareInvite {
 
   private static JPanel body() {
     JPanel body = new JPanel();
-    body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+    stack(body);
     body.setBackground(ColorScheme.DARK_GRAY_COLOR);
     return body;
   }
 
   private static JTextArea paragraph(String text) {
-    JTextArea a = new JTextArea(text);
+    var a = new JTextArea(text);
     ((DefaultCaret) a.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
     a.setEditable(false);
     a.setFocusable(false);
@@ -151,8 +130,8 @@ final class ShareInvite {
     a.setOpaque(false);
     a.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
     a.setFont(FontManager.getRunescapeFont());
-    a.setAlignmentX(Component.LEFT_ALIGNMENT);
-    a.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+    left(a);
+    pad(a, 0, 0, 8, 0);
     // A wrapping text area needs a width to wrap at; without one it asks for a single line as wide as its text.
     a.setSize(new Dimension(PARAGRAPH_WIDTH, Short.MAX_VALUE));
     a.setPreferredSize(new Dimension(PARAGRAPH_WIDTH, a.getPreferredSize().height));
@@ -162,12 +141,12 @@ final class ShareInvite {
   /** A modal dialog in RuneLite's colours with the given buttons, the first on the left; returns the index pressed, -1 if closed. */
   private static int show(Component parent, String title, JComponent body, String... buttons) {
     Window owner = parent == null ? null : SwingUtilities.getWindowAncestor(parent);
-    JDialog d = new JDialog(owner, title, java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+    JDialog d = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
     d.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
     final int[] pressed = {-1};
     JPanel root = new JPanel(new BorderLayout(0, 10));
     root.setBackground(ColorScheme.DARK_GRAY_COLOR);
-    root.setBorder(BorderFactory.createEmptyBorder(14, 14, 12, 14));
+    pad(root, 14, 14, 12, 14);
     root.add(body, BorderLayout.CENTER);
     JPanel row = new JPanel();
     row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
@@ -196,7 +175,7 @@ final class ShareInvite {
   private static JButton button(String text) {
     JButton b = new JButton(text);
     b.setFocusPainted(false);
-    b.setFont(FontManager.getRunescapeSmallFont());
+    smallFont(b);
     b.setBackground(ColorScheme.DARKER_GRAY_COLOR);
     b.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
     b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR),

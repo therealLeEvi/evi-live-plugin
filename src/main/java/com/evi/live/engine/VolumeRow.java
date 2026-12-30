@@ -1,7 +1,7 @@
 package com.evi.live.engine;
 
-import com.evi.live.market.HourBucket;
-import com.evi.live.market.MarketAggregates;
+import lombok.*;
+import com.evi.live.market.*;
 
 /**
  * One item's row of the latest hour ({@code volumes[String(itemId)]} in suggestions.mjs: the Wiki /1h data entry),
@@ -10,18 +10,10 @@ import com.evi.live.market.MarketAggregates;
  * never a row of zeros: absent means "no reading" and a listed zero is a measurement, and the engine keeps the two
  * apart everywhere (see {@link Sizing#sizingLiquidityFor}).
  */
+@RequiredArgsConstructor
 public final class VolumeRow {
-  public final long avgHigh;
-  public final long highVolume;
-  public final long avgLow;
-  public final long lowVolume;
+  public final long avgHigh, highVolume, avgLow, lowVolume;
 
-  public VolumeRow(long avgHigh, long highVolume, long avgLow, long lowVolume) {
-    this.avgHigh = avgHigh;
-    this.highVolume = highVolume;
-    this.avgLow = avgLow;
-    this.lowVolume = lowVolume;
-  }
 
   /** The item's row of the hour, or null when the hour is missing or the item is absent from it. */
   public static VolumeRow of(HourBucket hour, int itemId) {
@@ -32,12 +24,8 @@ public final class VolumeRow {
   }
 
   /** {@code volumeReadingFor}: the thinner side, or null with no row. The same answer as {@link MarketAggregates#volumeReadingFor}. */
-  public static Long reading(VolumeRow row) {
-    return row == null ? null : Math.min(row.highVolume, row.lowVolume);
-  }
+  static Long reading(VolumeRow row) { return row == null ? null : Math.min(row.highVolume, row.lowVolume); }
 
   /** {@code Math.min(v.highPriceVolume || 0, v.lowPriceVolume || 0)}, or 0 with no row: the liquidity a duration check reads. */
-  public static long liquidity(VolumeRow row) {
-    return row == null ? 0 : Math.min(row.highVolume, row.lowVolume);
-  }
+  static long liquidity(VolumeRow row) { return row == null ? 0 : Math.min(row.highVolume, row.lowVolume); }
 }

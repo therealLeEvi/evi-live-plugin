@@ -80,7 +80,7 @@ public final class AdviceIntentTest {
   /** 2 Oct 2026: below break-even, the early path speaks whatever the gap -- the plugin's hint would say "take the current price". */
   private static void belowBreakEvenSpeaksWhateverTheGap() {
     // Bought at 1,000 (break-even 1,020), the market at 990, an ask 32% over it, 15 minutes old, on a 2-day pace.
-    List<AdviceNote> under = Relist.relistAdvice(List.of(sell(1400, 15)), market(990), paid(1000), 2880, NOW);
+    List<AdviceNote> under = Relist.relistAdvice(List.of(sell(1400, 15)), market(990), paid(1000), 2880, NOW, null);
     check(under.size() == 1, "below break-even must speak past 5%: " + under.size());
     AdviceNote n = under.get(0);
     check("warn".equals(n.level) && Boolean.TRUE.equals(n.belowBreakEven) && "Market moved away".equals(n.label), "a below-break-even ask is a WARNING");
@@ -91,11 +91,11 @@ public final class AdviceIntentTest {
     check(!n.message.toLowerCase(Locale.ROOT).contains("take the current price") && !n.detail.toLowerCase(Locale.ROOT).contains("take the current price"),
       "it never tells the player to take the market");
     // The same 32% gap ABOVE break-even is the plugin's to say until the clock runs out.
-    check(Relist.relistAdvice(List.of(sell(1400, 15)), market(990), paid(900), 2880, NOW).isEmpty(), "above break-even past 5% stays with the plugin's hint");
-    check(Relist.relistAdvice(List.of(sell(1400, 720)), market(990), paid(900), 2880, NOW).size() == 1, "...and speaks once the clock has run");
+    check(Relist.relistAdvice(List.of(sell(1400, 15)), market(990), paid(900), 2880, NOW, null).isEmpty(), "above break-even past 5% stays with the plugin's hint");
+    check(Relist.relistAdvice(List.of(sell(1400, 720)), market(990), paid(900), 2880, NOW, null).size() == 1, "...and speaks once the clock has run");
     // A market EXACTLY at break-even is not under water.
     long be = Tax.breakEvenSellPrice(561, 1000);
-    List<AdviceNote> at = Relist.relistAdvice(List.of(sell(1400, 720)), market(be), paid(1000), 2880, NOW);
+    List<AdviceNote> at = Relist.relistAdvice(List.of(sell(1400, 720)), market(be), paid(1000), 2880, NOW, null);
     check(at.size() == 1 && !at.get(0).belowBreakEven && "caution".equals(at.get(0).level), "the market AT break-even still clears it");
   }
 
@@ -104,26 +104,26 @@ public final class AdviceIntentTest {
     check(Relist.DRIFT_SPEAKS_NOW == 0.015 && Relist.PLUGIN_SPEAKS_ABOVE == 0.05 && Relist.DRIFT_MIN_WAIT_MINUTES == 15 && Relist.MIN_GAP == 0.005,
       "the measured thresholds");
     // 1,000 against 985 is exactly 1.5%; against 985.1 just under.
-    check(Relist.relistAdvice(List.of(sell(1000, 15)), market(985), paid(900), 2880, NOW).size() == 1, "1.5% exactly speaks");
-    check(Relist.relistAdvice(List.of(sell(1000, 15)), market(985.1), paid(900), 2880, NOW).isEmpty(), "just under 1.5% waits for the clock");
+    check(Relist.relistAdvice(List.of(sell(1000, 15)), market(985), paid(900), 2880, NOW, null).size() == 1, "1.5% exactly speaks");
+    check(Relist.relistAdvice(List.of(sell(1000, 15)), market(985.1), paid(900), 2880, NOW, null).isEmpty(), "just under 1.5% waits for the clock");
     // The floor: a fresh offer is never second-guessed on the spot.
-    check(Relist.relistAdvice(List.of(sell(1000, 14.999)), market(985), paid(900), 2880, NOW).isEmpty(), "under 15 minutes is too soon");
+    check(Relist.relistAdvice(List.of(sell(1000, 14.999)), market(985), paid(900), 2880, NOW, null).isEmpty(), "under 15 minutes is too soon");
     // 5% exactly is the plugin's (OFFER_DRIFT_THRESHOLD is also 0.05, so the hand-off is exact); just under is ours.
-    check(Relist.relistAdvice(List.of(sell(1000, 20)), market(950), paid(900), 2880, NOW).isEmpty(), "5% exactly hands over to the plugin");
-    check(Relist.relistAdvice(List.of(sell(1000, 20)), market(950.1), paid(900), 2880, NOW).size() == 1, "just under 5% is the early path's");
+    check(Relist.relistAdvice(List.of(sell(1000, 20)), market(950), paid(900), 2880, NOW, null).isEmpty(), "5% exactly hands over to the plugin");
+    check(Relist.relistAdvice(List.of(sell(1000, 20)), market(950.1), paid(900), 2880, NOW, null).size() == 1, "just under 5% is the early path's");
     // The clock: a quarter of the pace, never under 30 minutes.
     // (1% over: above MIN_GAP, under DRIFT_SPEAKS_NOW, so only the clock can make it speak.)
-    check(Relist.relistAdvice(List.of(sell(1000, 29.9)), market(990), paid(900), 60, NOW).isEmpty(), "30 minutes at least");
-    check(Relist.relistAdvice(List.of(sell(1000, 30)), market(990), paid(900), 60, NOW).size() == 1, "the 30-minute floor");
-    check(Relist.relistAdvice(List.of(sell(1000, 10000)), market(996), paid(900), 60, NOW).isEmpty(), "under MIN_GAP never speaks, however long");
+    check(Relist.relistAdvice(List.of(sell(1000, 29.9)), market(990), paid(900), 60, NOW, null).isEmpty(), "30 minutes at least");
+    check(Relist.relistAdvice(List.of(sell(1000, 30)), market(990), paid(900), 60, NOW, null).size() == 1, "the 30-minute floor");
+    check(Relist.relistAdvice(List.of(sell(1000, 10000)), market(996), paid(900), 60, NOW, null).isEmpty(), "under MIN_GAP never speaks, however long");
   }
 
   private static void noCostBasisNeverGuesses() {
-    List<AdviceNote> n = Relist.relistAdvice(List.of(sell(1000, 20)), market(980), null, 2880, NOW);
+    List<AdviceNote> n = Relist.relistAdvice(List.of(sell(1000, 20)), market(980), null, 2880, NOW, null);
     check(n.size() == 1 && n.get(0).breakEven == null && !n.get(0).belowBreakEven, "no cost basis: no break-even, never 'below' it");
     check(n.get(0).message.contains("EVI doesn't know what you paid"), "and it says so");
     check(SellAdvice.sellAdvice(List.of(new SellAdvice.SellOffer(561, "Nature rune", 1, 5)), null).isEmpty(), "sell advice without a cost basis says nothing");
-    check(HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(561, "Nature rune", 10, Double.NaN)), Map.of(561, 200.0), null, null).isEmpty(),
+    check(HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(561, "Nature rune", 10, Double.NaN, null, null)), Map.of(561, 200.0), null, null).isEmpty(),
       "a holding without a cost basis is not listed");
   }
 
@@ -133,7 +133,7 @@ public final class AdviceIntentTest {
     int spoke = 0;
     for (int k = 0; k < 4000; k++) {
       double cost = 1 + r.nextInt(2_000_000), market = Math.max(1, cost * (0.7 + r.nextDouble() * 0.6)), ask = Math.ceil(market * (1 + r.nextDouble() * 0.5));
-      List<AdviceNote> n = Relist.relistAdvice(List.of(new Relist.SellOffer(561, "x", ask, 3, NOW - r.nextInt(3000) * MIN)), market(market), paid(cost), 1440, NOW);
+      List<AdviceNote> n = Relist.relistAdvice(List.of(new Relist.SellOffer(561, "x", ask, 3, NOW - r.nextInt(3000) * MIN)), market(market), paid(cost), 1440, NOW, null);
       for (AdviceNote a : n) {
         spoke++;
         check(a.suggestedPrice >= a.breakEven, "relist suggested " + a.suggestedPrice + " under the break-even " + a.breakEven);
@@ -180,7 +180,7 @@ public final class AdviceIntentTest {
 
   /** holdingsAdvice CANNOT be passed a minimum profit: the 152 gp pie is listed, and no overload takes a profit bar. */
   private static void holdingsTakeNoMinimumProfit() {
-    List<AdviceNote> pie = HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(7218, "Uncooked dragonfruit pie", 1, 100)), Map.of(7218, 152.0), null, null);
+    List<AdviceNote> pie = HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(7218, "Uncooked dragonfruit pie", 1, 100, null, null)), Map.of(7218, 152.0), null, null);
     check(pie.size() == 1 && pie.get(0).net == 49, "a trivial holding is still stated: " + (pie.isEmpty() ? "none" : pie.get(0).net));
     int found = 0;
     // Every entry point -- the public forAccount and the record-level cores behind it -- takes no minimum profit.
@@ -194,7 +194,7 @@ public final class AdviceIntentTest {
     }
     check(found == 3, "three entry points (forAccount and two record-level cores): " + found);
     // A loss is stated as plainly as a gain.
-    List<AdviceNote> loss = HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(561, "Nature rune", 100, 230)), Map.of(561, 214.0), null, null);
+    List<AdviceNote> loss = HoldingsAdvice.holdingsAdvice(List.of(new HoldingsAdvice.Position(561, "Nature rune", 100, 230, null, null)), Map.of(561, 214.0), null, null);
     check("Holding, under water".equals(loss.get(0).label) && loss.get(0).figures.equals("100 · -2,000 after tax") && loss.get(0).net == -2000, "under water: " + loss.get(0).figures);
   }
 
@@ -262,39 +262,39 @@ public final class AdviceIntentTest {
     check(SafetyChecks.thinIndex(seventyOne) == null, "71 hours is too little to judge anything");
     ThinMarket.Index idx = SafetyChecks.thinIndex(seventyTwo);
     check(idx != null && idx.hours == 72, "72 hours arms it");
-    SellSupport.Result absent = SafetyChecks.precheck(pick(4151, "Abyssal whip"), null, idx, null);
+    SellSupport.Result absent = CrashDetection.precheck(pick(4151, "Abyssal whip"), null, idx, null);
     check(absent != null && !absent.blocked && Boolean.TRUE.equals(absent.detail.thinMarket)
       && absent.warning.startsWith("Warning: Abyssal whip did not trade at all in the last 72 hours"), "absent from a long archive is the strongest warning");
-    check(SafetyChecks.precheck(pick(561, "Nature rune"), null, idx, null) == null, "an item trading every hour is left alone");
-    check(SafetyChecks.precheck(pick(4151, "Abyssal whip"), null, null, null) == null, "no index: no reading, never a quiet pass and never a block");
+    check(CrashDetection.precheck(pick(561, "Nature rune"), null, idx, null) == null, "an item trading every hour is left alone");
+    check(CrashDetection.precheck(pick(4151, "Abyssal whip"), null, null, null) == null, "no index: no reading, never a quiet pass and never a block");
     check(ThinMarket.windowFor(600.0) == 12 && ThinMarket.windowFor(null) == 12 && ThinMarket.windowFor(60.0) == 1, "the window follows the player's pace");
   }
 
   private static final Pattern FORECAST = Pattern.compile("(?i)will (recover|rebound|bounce)|buy now|cheap");
 
   private static void aCrashDemotesBeforeAnythingElseAndNeverPredicts() throws IOException {
-    CrashWatch.Crash c = new CrashWatch.Crash(561, 140, 130, 214, 200, 1 - 140 / 214.0, 1000000, 600000);
+    CrashDetection.Crash c = new CrashDetection.Crash(561, 140, 130, 214, 200, 1 - 140 / 214.0, 1000000, 600000);
     List<HourBucket> seventyTwo = new ArrayList<>();
     for (int h = 0; h < 72; h++) seventyTwo.add(hour(1791000000L + h * 3600L, 4151, 50));
-    SellSupport.Result r = SafetyChecks.precheck(pick(561, "Nature rune"), c, SafetyChecks.thinIndex(seventyTwo), null);
+    SellSupport.Result r = CrashDetection.precheck(pick(561, "Nature rune"), c, SafetyChecks.thinIndex(seventyTwo), null);
     check(r != null && !r.blocked && Boolean.TRUE.equals(r.detail.crashing) && r.detail.thinMarket == null, "a crash is read FIRST, and demotes rather than blocks");
     check(r.warning.startsWith("Warning: Nature rune is crashing: buyers are paying about 140 gp, 35% under its 24-hour average of 214 gp"), r.warning);
     check(r.warning.endsWith("That is history, not a forecast for this one.") && !FORECAST.matcher(r.warning).find(), "no rebound is promised");
-    check(CrashWatch.crashMessage(new CrashWatch.Crash(1, 2e6, 1.9e6, 3e6, 2.9e6, 0.33, 40, 3), "X", null).contains("(a small sample)"),
+    check(CrashDetection.crashMessage(new CrashDetection.Crash(1, 2e6, 1.9e6, 3e6, 2.9e6, 0.33, 40, 3), "X", null).contains("(a small sample)"),
       "the dear band rests on 18 crashes and says so");
     // The sidebar's note (8 Oct 2026): a short line and the tooltip's detail, the same facts as the one sentence.
-    CrashWatch.Crash seaweed = new CrashWatch.Crash(21504, 44, 42, 69, 66, 1 - 44 / 69.0, 52181, 11154);
+    CrashDetection.Crash seaweed = new CrashDetection.Crash(21504, 44, 42, 69, 66, 1 - 44 / 69.0, 52181, 11154);
     String mine = "Your buy for 20,945 is still running (11,000 bought).";
-    CrashWatch.Note n = CrashWatch.crashNote(seaweed, "Giant seaweed", mine);
+    CrashDetection.Note n = CrashDetection.crashNote(seaweed, "Giant seaweed", mine);
     check(n.message.equals("Giant seaweed is crashing: buyers pay about 44 gp, 36% under its 24-hour average of 69 gp. " + mine), n.message);
     check(n.detail.equals("52,181 traded in the last 30 minutes (normally about 11,154 an hour). Cause unknown. Of 432 similar crashes in items under 10k "
       + "(90 days), 57% had made back most of the drop a day later and 6% were lower still. History, not a forecast."), n.detail);
     check(n.message.length() <= 160 && n.detail.length() <= 260, "a line read at a glance and a few short sentences");
-    String whole = CrashWatch.crashMessage(seaweed, "Giant seaweed", null);
+    String whole = CrashDetection.crashMessage(seaweed, "Giant seaweed", null);
     java.util.regex.Matcher num = java.util.regex.Pattern.compile("\\d[\\d,]*%?").matcher(whole);
     while (num.find()) check((n.message + " " + n.detail).contains(num.group()), "no figure lost: " + num.group());
-    check(CrashWatch.crashNote(new CrashWatch.Crash(1, 2e6, 1.9e6, 3e6, 2.9e6, 0.33, 40, 3), "X", null).detail.contains("(90 days, a small sample)"), "the small sample, said");
-    check(CrashWatch.crashNote(new CrashWatch.Crash(561, 150, 140, Double.NaN, 9000, 0.5, 2, 0.25), null, "").detail
+    check(CrashDetection.crashNote(new CrashDetection.Crash(1, 2e6, 1.9e6, 3e6, 2.9e6, 0.33, 40, 3), "X", null).detail.contains("(90 days, a small sample)"), "the small sample, said");
+    check(CrashDetection.crashNote(new CrashDetection.Crash(561, 150, 140, Double.NaN, 9000, 0.5, 2, 0.25), null, "").detail
       .equals("2 traded in the last 30 minutes (normally about 0.3 an hour). Cause unknown."), "no band, no history invented");
     // One side alone is not a crash, and a misclick on thin volume is not either (the measurement's own rules).
     List<HourBucket> week = new ArrayList<>();
@@ -303,11 +303,11 @@ public final class AdviceIntentTest {
       double w = 1 + 0.01 * Math.sin(k);
       week.add(HourBucket.parseLine("{\"ts\":" + (end - k * 3600L) + ",\"d\":{\"11037\":[" + Math.round(465000 * w) + ",8," + Math.round(452000 * w) + ",8]}}"));
     }
-    Map<Integer, CrashWatch.Baseline> base = CrashWatch.buildBaselines(week, end);
+    Map<Integer, CrashDetection.Baseline> base = CrashDetection.buildBaselines(week, end);
     check(base.containsKey(11037), "a week of steady trading has a baseline");
-    check(CrashWatch.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[465000,2,300000,80]}}"))).isEmpty(), "one side alone");
-    check(CrashWatch.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[300000,1,46464,1]}}"))).isEmpty(), "a misclick");
-    check(CrashWatch.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[300000,64,323881,49]}}"))).size() == 1, "Brine sabre, 19 Sep");
+    check(CrashDetection.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[465000,2,300000,80]}}"))).isEmpty(), "one side alone");
+    check(CrashDetection.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[300000,1,46464,1]}}"))).isEmpty(), "a misclick");
+    check(CrashDetection.detectCrashes(base, List.of(HourBucket.parseLine("{\"ts\":" + (end + 600) + ",\"d\":{\"11037\":[300000,64,323881,49]}}"))).size() == 1, "Brine sabre, 19 Sep");
   }
 
   // ------------------------------------------------------------------------------------------- account scoping
@@ -408,7 +408,7 @@ public final class AdviceIntentTest {
    */
   private static void scopingHoldsByConstruction() {
     List<Class<?>> journalTypes = List.of(com.evi.live.journal.StoreState.class, Store.class, Offer.class, com.evi.live.journal.FifoMatcher.OpenPosition.class);
-    for (java.lang.reflect.Field f : AdviceNotes.Inputs.class.getFields()) {
+    for (java.lang.reflect.Field f : AdviceNotes.Inputs.class.getDeclaredFields()) {
       check(!journalTypes.contains(f.getType()) && !List.class.isAssignableFrom(f.getType()) && !Map.class.isAssignableFrom(f.getType())
         && !java.util.Collection.class.isAssignableFrom(f.getType()) || f.getName().equals("slowFillItemIds"), "AdviceNotes.Inputs." + f.getName() + " reaches journal state");
     }
@@ -419,7 +419,7 @@ public final class AdviceIntentTest {
     int entries = 0;
     for (Class<?> c : List.of(SellAdvice.class, BuyAdvice.class, Relist.class, BuyProgress.class, HoldingsAdvice.class)) {
       for (Method m : c.getDeclaredMethods()) {
-        if (!Modifier.isPublic(m.getModifiers())) continue;
+        if (!Modifier.isPublic(m.getModifiers()) && !m.getName().equals("forAccount")) continue;
         Class<?>[] ps = m.getParameterTypes();
         for (Class<?> p : ps) check(p != List.class && p != Map.class && !journalTypes.contains(p), c.getSimpleName() + "." + m.getName() + " is public and takes " + p.getSimpleName());
         if (m.getName().equals("forAccount")) {
@@ -447,7 +447,7 @@ public final class AdviceIntentTest {
     Locale before = Locale.getDefault();
     try {
       Locale.setDefault(new Locale("nl", "NL"));
-      AdviceNote n = Relist.relistAdvice(List.of(new Relist.SellOffer(561, "Nature rune", 1000, 1234, NOW - 20 * MIN)), market(985), paid(900), 2880, NOW).get(0);
+      AdviceNote n = Relist.relistAdvice(List.of(new Relist.SellOffer(561, "Nature rune", 1000, 1234, NOW - 20 * MIN)), market(985), paid(900), 2880, NOW, null).get(0);
       check(n.message.startsWith("1.5% over the going rate, 1,234 still unsold."), n.message);
       check(n.figures.equals("1,000 asked · 985 market"), n.figures);
       AdviceNote h = BuyProgress.buyProgressAdvice(List.of(new BuyProgress.BuyOffer(561, "x", 10, 0, NOW - 390 * MIN)), 60.0, Collections.emptySet(), NOW).get(0);

@@ -1,5 +1,6 @@
 package com.evi.live.journal;
 
+import lombok.*;
 import java.util.List;
 
 /**
@@ -14,14 +15,11 @@ import java.util.List;
  * account is REQUIRED, a null account returns null, and the vectors record the JS answer for the
  * no-account call beside the Java one so the difference is visible rather than hidden.
  */
+@RequiredArgsConstructor
 public final class CostBasis {
   public final double unitCost;
   public final long quantity;
 
-  CostBasis(double unitCost, long quantity) {
-    this.unitCost = unitCost;
-    this.quantity = quantity;
-  }
 
   public static CostBasis held(List<FifoMatcher.OpenPosition> openPositions, List<Offer> activeOffers, int itemId, String account) {
     // server.mjs's ownedBy is !!account && ...: an EMPTY account is no account too (it owns nothing).

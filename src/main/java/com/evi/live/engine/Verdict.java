@@ -1,10 +1,9 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.Js;
-import com.evi.live.journal.Tax;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import static com.evi.live.engine.JsValues.*;
+import lombok.*;
+import com.evi.live.journal.*;
+import java.util.*;
 
 /**
  * What EVI thinks of its own suggestion, as something the sidebar can draw (bridge/verdict.mjs
@@ -21,25 +20,20 @@ import java.util.List;
 public final class Verdict {
   private Verdict() {}
 
-  public static final String CLEAR = "clear";
-  public static final String CAUTION = "caution";
-  public static final String WARN = "warn";
+  static final String CLEAR = "clear";
+  static final String CAUTION = "caution";
+  static final String WARN = "warn";
 
   /** One line of a verdict: passed (true), failed (false) or a plain fact (null). */
-  public static final class Line {
-    public final Boolean ok;
-    public final String text;
-
-    Line(Boolean ok, String text) {
-      this.ok = ok;
-      this.text = text;
-    }
+  @RequiredArgsConstructor
+  static final class Line {
+    final Boolean ok;
+    final String text;
   }
 
   public static final class Result {
-    public final String level;
-    public final String label;
-    public final List<Line> checks;
+    public final String level, label;
+    final List<Line> checks;
 
     Result(String level, String label, List<Line> checks) {
       this.level = level;
@@ -53,16 +47,14 @@ public final class Verdict {
    * half a gp of break-even reads "+0", never "+-0". NaN and every other value print exactly as {@link JsValues#gp}.
    */
   static String gp(double n) {
-    double r = JsValues.jsRound(n);
-    return JsValues.localeUs(r == 0 ? 0.0 : r);
+    double r = jsRound(n);
+    return localeUs(r == 0 ? 0.0 : r);
   }
 
-  private static boolean finite(Double d) {
-    return d != null && JsValues.isFinite(d);
-  }
+  private static boolean finite(Double d) { return d != null && isFinite(d); }
 
   /** suggestionVerdict: null for no suggestion, an item id of 0, or nothing measured. */
-  public static Result suggestionVerdict(Pick s) {
+  static Result suggestionVerdict(Pick s) {
     if (s == null || s.itemId == 0) return null;
     List<Line> checks = new ArrayList<>();
     String level = CLEAR;
@@ -110,9 +102,9 @@ public final class Verdict {
       label = label != null ? label : "Price well above usual";
     }
     // The margin at the price buyers have actually been paying, against the quoted spread.
-    SellSupport.Detail support = s.sellSupport;
+    var support = s.sellSupport;
     if (support != null && finite(support.netAtAverage)) {
-      double supportedTotal = JsValues.jsRound(support.netAtAverage * qty);
+      double supportedTotal = jsRound(support.netAtAverage * qty);
       if (supportedTotal < quotedNet * 0.7) {
         level = CAUTION;
         label = "Worth less than it looks";
@@ -165,7 +157,7 @@ public final class Verdict {
    *
    * @param hoursTraded the thin-market reading's hours traded (null: none)
    */
-  public static void enrich(Pick s, Integer hoursTraded, Integer hours) {
+  static void enrich(Pick s, Integer hoursTraded, Integer hours) {
     if (s == null) return;
     if (hoursTraded != null && hours != null) {
       s.fillHistoryHoursTraded = hoursTraded;
@@ -175,7 +167,7 @@ public final class Verdict {
     if (v != null) s.verdict = v;
     long q = s.quantity > 0 ? s.quantity : 1;
     long quoted = Js.multiply(s.sellPrice - s.buyPrice - Tax.estimateUnitTax(s.itemId, s.sellPrice), q);
-    SellSupport.Detail support = s.sellSupport;
+    var support = s.sellSupport;
     Double honest = SellSupport.supportedPriceForHeadline(support);
     Long supported = support != null && finite(support.netAtAverage) && finite(honest)
       ? Js.round((honest - Tax.estimateUnitTax(s.itemId, honest) - s.buyPrice) * q) : null;

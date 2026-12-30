@@ -1,18 +1,9 @@
 package com.evi.live.engine;
 
-import com.evi.live.journal.FifoMatcher;
-import com.evi.live.journal.Js;
-import com.evi.live.journal.Offer;
-import com.evi.live.journal.Tax;
-import com.evi.live.market.ItemCatalog;
-import com.evi.live.market.LatestPrices;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.NavigableMap;
-import java.util.Set;
+import static com.evi.live.engine.JsValues.*;
+import com.evi.live.journal.*;
+import com.evi.live.market.*;
+import java.util.*;
 import java.util.function.IntPredicate;
 
 /**
@@ -31,27 +22,15 @@ public final class HoldingTiers {
   private HoldingTiers() {}
 
   /** Coins: gp itself is never "something to sell". */
-  public static final int COINS_ITEM_ID = 995;
+  static final int COINS_ITEM_ID = 995;
   /** Platinum tokens, 1,000 gp each: counted as spending power by the plugin, so never offered for sale either. */
-  public static final int PLATINUM_TOKEN_ITEM_ID = 13204;
+  static final int PLATINUM_TOKEN_ITEM_ID = 13204;
   /** MIN_INVENTORY_VALUE: below this an idle stack is junk, not a suggestion. */
-  public static final double MIN_INVENTORY_VALUE = 100000;
+  static final double MIN_INVENTORY_VALUE = 100000;
 
   private static LatestPrices.Quote priced(LatestPrices latest, int itemId) {
     LatestPrices.Quote p = latest == null ? null : latest.get(itemId);
     return p == null || !(p.low > 0) || !(p.high > 0) ? null : p; // HourBucket.NONE (no print) is negative
-  }
-
-  /**
-   * computeHoldingSuggestion: a reminder that the player holds {@code holdQty} of an item from an earlier buy that has
-   * not been resold. Null for a non-positive id or quantity, or an item without both sides priced. With a known unit cost
-   * ({@code holdBuyPrice}, NaN when unknown) it states the net of selling now, the break-even, and -- a warning, never an
-   * instruction -- the loss when there is one; never a guessed cost.
-   *
-   * @param holdQty a whole number of units (the plugin sends an int; the type rules out a fraction)
-   */
-  public static Pick computeHoldingSuggestion(LatestPrices latest, int holdItemId, long holdQty, String holdName, String holdBuyId, double holdBuyPrice) {
-    return computeHoldingSuggestion(latest, holdItemId, holdQty, holdName, holdBuyId, holdBuyPrice, null);
   }
 
   /**
@@ -61,40 +40,40 @@ public final class HoldingTiers {
    * break-even, netIfSoldNow null -- an UNKNOWN worth, which {@link #holdingPreempts} always lets speak -- and the enrichment
    * gives it no headline profit. Never suppressed.
    */
-  public static Pick computeHoldingSuggestion(LatestPrices latest, int holdItemId, long holdQty, String holdName, String holdBuyId, double holdBuyPrice,
+  static Pick computeHoldingSuggestion(LatestPrices latest, int holdItemId, long holdQty, String holdName, String holdBuyId, double holdBuyPrice,
                                               FifoMatcher.EndedUnseenMark endedUnseen) {
     if (holdItemId <= 0 || holdQty <= 0) return null;
-    LatestPrices.Quote p = priced(latest, holdItemId);
+    var p = priced(latest, holdItemId);
     if (p == null) return null;
     String name = holdName != null && !holdName.isEmpty() ? holdName : "item " + holdItemId;
     String qtyText = Js.groupedUs(holdQty), high = Js.groupedUs(p.high);
     String reasoning = "You're holding " + qtyText + " " + name + " from an earlier buy that hasn't been resold yet -- sell near " + high + " gp before starting anything new.";
     Long breakEvenPrice = null, lossIfSoldNow = null;
     Double netIfSoldNow = null;
-    if (JsValues.isFinite(holdBuyPrice) && holdBuyPrice > 0) {
+    if (isFinite(holdBuyPrice) && holdBuyPrice > 0) {
       long tax = Tax.estimateUnitTax(holdItemId, p.high);
       double netPerUnit = p.high - holdBuyPrice - tax;
       // ROUNDED FIRST, then judged (the maintainer, 7 Oct 2026, fixed in JS first): a loss under half a gp in total rounds
       // to minus zero, and `|| 0` folds that into zero, so the holding takes the rounded branch ("would net about +0 gp")
       // instead of "a LOSS of about 0 gp". A loss that rounds to a whole gp or more is still the loss it is.
-      double rounded = JsValues.jsRound(netPerUnit * holdQty);
+      double rounded = jsRound(netPerUnit * holdQty);
       double totalNet = rounded == 0 ? 0.0 : rounded;
       breakEvenPrice = Tax.breakEvenSellPrice(holdItemId, holdBuyPrice);
       String breakEvenText = breakEvenPrice != null && breakEvenPrice != 0 ? " Break-even after tax: " + Js.groupedUs(breakEvenPrice) + " gp." : "";
       netIfSoldNow = totalNet;
-      if (totalNet < 0) lossIfSoldNow = JsValues.exactLong(Math.abs(totalNet));
-      String paid = JsValues.localeUs(holdBuyPrice);
+      if (totalNet < 0) lossIfSoldNow = exactLong(Math.abs(totalNet));
+      String paid = localeUs(holdBuyPrice);
       reasoning = totalNet >= 0
         ? "You're holding " + qtyText + " " + name + " bought at " + paid + " gp -- selling near " + high + " gp now would net about +"
-          + JsValues.localeUs(totalNet) + " gp." + breakEvenText
+          + localeUs(totalNet) + " gp." + breakEvenText
         // A warning, never a block, and not an instruction either way: both numbers, so the choice is informed.
         : "WARNING: you're holding " + qtyText + " " + name + " bought at " + paid + " gp -- selling near " + high + " gp now would be a LOSS of about "
-          + JsValues.localeUs(Math.abs(totalNet)) + " gp." + breakEvenText
+          + localeUs(Math.abs(totalNet)) + " gp." + breakEvenText
           + " Not a recommendation either way: sell now to cap the loss at that amount, or list at or above break-even if you'd rather wait for the price to recover (it may not).";
     }
     FifoMatcher.EndedUnseenMark gone = endedUnseen != null && endedUnseen.price > 0 ? endedUnseen : null;
     if (gone != null) {
-      String bought = JsValues.isFinite(holdBuyPrice) && holdBuyPrice > 0 ? " bought at " + JsValues.localeUs(holdBuyPrice) + " gp" : "";
+      String bought = isFinite(holdBuyPrice) && holdBuyPrice > 0 ? " bought at " + localeUs(holdBuyPrice) + " gp" : "";
       boolean some = gone.quantity > 0 && gone.quantity < holdQty;
       reasoning = "EVI's record: " + qtyText + " " + name + bought + ". EVI last saw "
         + (some ? Js.groupedUs(gone.quantity) + " of them" : "this")
@@ -130,12 +109,12 @@ public final class HoldingTiers {
    * worth always speaks; only a trivial GAIN under the player's minimum steps aside (28 Sept: a 152 gp pie outranking the
    * catalogue at 205m idle). Measured and settled 30 Sept -- do not "fix" it without beating it (tools/holding-gate.mjs).
    */
-  public static boolean holdingPreempts(Pick suggestion, double minProfit) {
+  static boolean holdingPreempts(Pick suggestion, double minProfit) {
     if (suggestion == null) return false;
     Double net = suggestion.netIfSoldNow;
-    if (net == null || !JsValues.isFinite(net)) return true;
+    if (net == null || !isFinite(net)) return true;
     if (net < 0) return true;
-    if (!JsValues.isFinite(minProfit) || minProfit <= 0) return true;
+    if (!isFinite(minProfit) || minProfit <= 0) return true;
     return net >= minProfit;
   }
 
@@ -159,14 +138,14 @@ public final class HoldingTiers {
   }
 
   /** computeInventorySuggestion's options. Every field may be null (nothing excluded, nothing kept). */
-  public static final class InventoryOptions {
-    public Set<Integer> blocklist;
+  static final class InventoryOptions {
+    Set<Integer> blocklist;
     /** This account's own open positions: the holding tier owns those items and can state their cost. */
-    public Set<Integer> positionItemIds;
+    Set<Integer> positionItemIds;
     /** A free-to-play world: a members item cannot be sold there either. */
-    public IntPredicate membersBlocked;
+    IntPredicate membersBlocked;
     /** How many of each item are kept FOR USE (only the surplus is stock). */
-    public Map<Integer, Long> keptForUse;
+    Map<Integer, Long> keptForUse;
   }
 
   /**
@@ -175,18 +154,18 @@ public final class HoldingTiers {
    * valuable first. {@code inventory} iterates in ascending item id, as the JS object's integer keys do; {@code names}
    * is the item catalogue's id -> name (a missing or empty name reads "item N").
    */
-  public static Pick computeInventorySuggestion(LatestPrices latest, NavigableMap<Integer, Long> inventory, Map<Integer, String> names, InventoryOptions options) {
+  static Pick computeInventorySuggestion(LatestPrices latest, NavigableMap<Integer, Long> inventory, Map<Integer, String> names, InventoryOptions options) {
     if (inventory == null || names == null || latest == null) return null;
     InventoryOptions o = options == null ? new InventoryOptions() : options;
     List<Object[]> candidates = new ArrayList<>(); // {itemId, sellable, quote, value, name}
-    for (Map.Entry<Integer, Long> e : inventory.entrySet()) {
+    for (var e : inventory.entrySet()) {
       int itemId = e.getKey();
       Long qty = e.getValue();
       if (itemId == COINS_ITEM_ID || itemId == PLATINUM_TOKEN_ITEM_ID || qty == null || !(qty > 0)) continue;
       if (o.blocklist != null && o.blocklist.contains(itemId)) continue;
       if (o.positionItemIds != null && o.positionItemIds.contains(itemId)) continue;
       if (o.membersBlocked != null && o.membersBlocked.test(itemId)) continue;
-      LatestPrices.Quote p = priced(latest, itemId);
+      var p = priced(latest, itemId);
       if (p == null) continue;
       Long kept = o.keptForUse == null ? null : o.keptForUse.get(itemId);
       long sellable = kept != null ? qty - Math.max(1, kept) : qty; // holding exactly what is kept leaves nothing
@@ -201,18 +180,18 @@ public final class HoldingTiers {
     Object[] c = candidates.get(0);
     int itemId = (int) c[0];
     long qty = (long) c[1];
-    LatestPrices.Quote p = (LatestPrices.Quote) c[2];
+    var p = (LatestPrices.Quote) c[2];
     String name = (String) c[4];
     Pick s = new Pick(itemId, name, "sell", qty, p.low, p.high, "inventory");
     s.buyId = null;
-    s.reasoning = "You're holding " + Js.groupedUs(qty) + " " + name + " worth an estimated " + JsValues.gp((double) c[3])
+    s.reasoning = "You're holding " + Js.groupedUs(qty) + " " + name + " worth an estimated " + gp((double) c[3])
       + " gp at current prices, with no active offer and no buy EVI ever observed for it -- likely a drop, a quest reward, or stock from before EVI started watching. Sell near "
       + Js.groupedUs(p.high) + " gp if you don't need it.";
     return s;
   }
 
   /** The catalogue's names as computeInventorySuggestion reads them: a later entry for the same id wins. */
-  public static Map<Integer, String> namesOf(List<ItemCatalog.Item> mapping) {
+  static Map<Integer, String> namesOf(List<ItemCatalog.Item> mapping) {
     Map<Integer, String> names = new HashMap<>();
     if (mapping != null) for (ItemCatalog.Item m : mapping) if (m != null) names.put(m.id, m.name);
     return Collections.unmodifiableMap(names);
@@ -222,7 +201,7 @@ public final class HoldingTiers {
    * comparableAsHistoryPick: is this one of the two BUYS "Best of both" chooses between? A sell of stock already owned
    * is not: it consumes neither the slot nor the coins the buy needs (30 Sept, the Gilded d'hide vambraces).
    */
-  public static boolean comparableAsHistoryPick(Pick suggestion, String wantSource) {
+  static boolean comparableAsHistoryPick(Pick suggestion, String wantSource) {
     return "both".equals(wantSource) && suggestion != null && suggestion.isBuy();
   }
 }

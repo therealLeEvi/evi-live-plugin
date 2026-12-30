@@ -239,7 +239,10 @@ public final class EviLiveActivityLogTest {
     e.offer(done, emptySlot(), true, null, 50);
     // 2. a different pick replaces the first; skipping it ends it as skipped.
     Suggestion rune = EviLiveSuggestionTest.suggestion(561, "buy", 100, 200, 210);
-    e.shown(rune, java.util.List.of(EviLiveSuggestionTest.suggestion(563, "buy", 50, 300, 320)), new JsonObject(), null, -1, -1);
+    Suggestion bidExtra = EviLiveSuggestionTest.suggestion(565, "buy", 5, 900, 990);
+    bidExtra.patientBid = new Suggestion.PatientBid();
+    bidExtra.patientBid.price = 800;
+    e.shown(rune, java.util.List.of(EviLiveSuggestionTest.suggestion(563, "buy", 50, 300, 320), bidExtra), new JsonObject(), null, -1, -1);
     clock.addAndGet(10 * 60_000); // the hotkey fill is long past
     e.offer(emptySlot(), offer("o-2", "BUYING", 561, 200, 100, 0, 0), true, null, 60);  // exact
     e.offer(emptySlot(), offer("o-3", "BUYING", 563, 305, 50, 0, 0), true, null, 61);   // an extra, at another price: item
@@ -286,8 +289,12 @@ public final class EviLiveActivityLogTest {
       && all.get(7).get("dSpent").getAsLong() == 995, "fills are deltas: " + all.get(6) + " " + all.get(7));
     check("BOUGHT".equals(all.get(8).get("state").getAsString()) && "o-1".equals(all.get(9).get("oid").getAsString()), "done, then collected");
     check("S-1".equals(all.get(10).get("id").getAsString()) && "replaced".equals(all.get(10).get("why").getAsString()), "the first pick ends as replaced: " + all.get(10));
-    check("S-2".equals(all.get(11).get("id").getAsString()) && all.get(11).getAsJsonArray("extras").size() == 1 && !all.get(11).has("p"),
+    check("S-2".equals(all.get(11).get("id").getAsString()) && all.get(11).getAsJsonArray("extras").size() == 2 && !all.get(11).has("p"),
       "the second pick: a new id, its extras, and no cash when cash is unknown: " + all.get(11));
+    JsonObject plainX = all.get(11).getAsJsonArray("extras").get(0).getAsJsonObject(), bidX = all.get(11).getAsJsonArray("extras").get(1).getAsJsonObject();
+    check(!plainX.has("bid") && plainX.get("buy").getAsLong() == 300, "a further card with no patient bid names none: " + plainX);
+    check(bidX.has("bid") && bidX.get("bid").getAsLong() == 800 && bidX.get("buy").getAsLong() == 900 && bidX.get("item").getAsInt() == 565,
+      "a further card with a patient bid names the bid beside its quote: " + bidX);
     check("exact".equals(all.get(12).get("link").getAsString()) && "S-2".equals(all.get(12).get("sug").getAsString()), "same price and quantity, no hotkey: exact: " + all.get(12));
     check("item".equals(all.get(13).get("link").getAsString()) && all.get(13).get("dPrice").getAsLong() == 5 && !all.get(13).has("sug"),
       "an extra bought at another price: item, with the difference, and no id it does not have: " + all.get(13));

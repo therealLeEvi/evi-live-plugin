@@ -1,5 +1,6 @@
 package com.evi.live.journal;
 
+import lombok.*;
 import java.util.Set;
 
 /**
@@ -26,17 +27,15 @@ public final class Tax {
   private Tax() {}
 
   /** The per-unit cap, in gp. */
-  public static final long CAP = 5_000_000L;
+  static final long CAP = 5_000_000L;
   /** Date.UTC(2025, 4, 30): the start of the tax regime this engine can reason about. */
-  public static final long TAX_ERA_START_MS = 1748563200000L;
+  static final long TAX_ERA_START_MS = 1748563200000L;
 
   private static final Set<Integer> EXEMPT = Set.of(1755, 5325, 2347, 1733, 13190, 233, 5341, 8794, 5329, 5343, 1735,
     952, 5331, 8011, 365, 2309, 882, 806, 1891, 8010, 28824, 2140, 2142, 3008, 3010, 3012, 3014, 8009, 3853, 347, 884,
     807, 28790, 379, 8008, 355, 2327, 558, 351, 2552, 329, 315, 886, 808, 8013, 361, 8007);
 
-  public static boolean isExempt(int itemId) {
-    return EXEMPT.contains(itemId);
-  }
+  static boolean isExempt(int itemId) { return EXEMPT.contains(itemId); }
 
   /**
    * Estimated per-unit tax for a hypothetical future sale. Zero for an exempt item, and zero (not a
@@ -49,17 +48,11 @@ public final class Tax {
   }
 
   /** What a completed sale actually paid: tax.mjs's {net, tax, exact}. */
+  @RequiredArgsConstructor
   public static final class Proceeds {
-    public final long net;
-    public final long tax;
+    public final long net, tax;
     /** False when the sale filled at several prices: the aggregate counter cannot say how each unit rounded. */
-    public final boolean exact;
-
-    Proceeds(long net, long tax, boolean exact) {
-      this.net = net;
-      this.tax = tax;
-      this.exact = exact;
-    }
+    final boolean exact;
   }
 
   /**
@@ -92,7 +85,5 @@ public final class Tax {
     return clears(itemId, p, unitCost) ? p : null;
   }
 
-  private static boolean clears(int itemId, long p, double unitCost) {
-    return (double) (p - estimateUnitTax(itemId, p)) >= unitCost;
-  }
+  private static boolean clears(int itemId, long p, double unitCost) { return (double) (p - estimateUnitTax(itemId, p)) >= unitCost; }
 }
