@@ -25,7 +25,7 @@ public final class EviLivePanelTest {
       java.util.concurrent.atomic.AtomicInteger notHelds=new java.util.concurrent.atomic.AtomicInteger();
       java.util.concurrent.atomic.AtomicInteger blocks=new java.util.concurrent.atomic.AtomicInteger();
       java.util.concurrent.atomic.AtomicInteger resets=new java.util.concurrent.atomic.AtomicInteger();
-      final EviLivePanel panel=new EviLivePanel(skips::incrementAndGet,personalUses::incrementAndGet,notHelds::incrementAndGet,blocks::incrementAndGet,resets::incrementAndGet, () -> { }, () -> { }, level -> { });
+      final EviLivePanel panel=new EviLivePanel(skips::incrementAndGet,personalUses::incrementAndGet,notHelds::incrementAndGet,blocks::incrementAndGet,resets::incrementAndGet, () -> { }, () -> { });
       List<Component> components=new ArrayList<>();visit(panel,components);
       if(components.stream().anyMatch(x->x instanceof javax.swing.JPasswordField))throw new AssertionError("4.0.0: no key field -- there is nothing to pair");
       List<JButton> buttons=components.stream().filter(x->x instanceof JButton).map(x->(JButton)x).collect(java.util.stream.Collectors.toList());
@@ -248,7 +248,7 @@ public final class EviLivePanelTest {
     // admitting why. Hidden at zero so it costs nothing until it is actually shaping the answer.
     {
       final int[] cleared={0};
-      EviLivePanel sp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->cleared[0]++, () -> { }, level -> { });
+      EviLivePanel sp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->cleared[0]++, () -> { });
       sp.skipped(0);SwingUtilities.invokeAndWait(()->{});
       if(labels(sp).stream().anyMatch(t->t!=null&&t.contains("set aside")))
         throw new AssertionError("Nothing set aside must show no line at all");
@@ -273,7 +273,7 @@ public final class EviLivePanelTest {
     // HOLDING LINES (8 Oct 2026, the maintainer's approved mock): a line naming its lot opens a menu -- Personal use, then I don't have this
     // anymore, drawn alike -- and each item hands that line to the plugin; every other line is drawn exactly as before, no menu.
     {
-      EviLivePanel hp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->{}, () -> { }, level -> { });
+      EviLivePanel hp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->{}, () -> { });
       List<EviLivePlugin.AdviceCard> chosenUse=new ArrayList<>(), chosenGone=new ArrayList<>();
       hp.onHoldingLine(chosenUse::add,chosenGone::add);
       EviLivePlugin.AdviceCard mist=new EviLivePlugin.AdviceCard("info","Holding","Mist rune","2,000 · +1,234 after tax","Bought for 400,000. Listed because you own it, not as advice to sell.",22,"a1-4",null,null);
@@ -352,7 +352,7 @@ public final class EviLivePanelTest {
     // with a detail shows its SHORT line on the card, under the figures, and the detail is the tooltip, wrapped to a fixed
     // width; a note without one is drawn exactly as before. And no tooltip anywhere on the sidebar is one long line.
     {
-      EviLivePanel cp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->{}, () -> { }, level -> { });
+      EviLivePanel cp=new EviLivePanel(()->{},()->{},()->{},()->{},()->{},()->{}, () -> { });
       String crashLine="Giant seaweed is crashing: buyers pay about 44 gp, 36% under its 24-hour average of 69 gp. Your buy for 20,945 is still running (11,000 bought).";
       String detail="52,181 traded in the last 30 minutes (normally about 11,154 an hour). Cause unknown. Of 432 similar crashes in items under 10k (90 days), 57% had made back most of the drop a day later and 6% were lower still. History, not a forecast.";
       EviLivePlugin.AdviceCard crash=new EviLivePlugin.AdviceCard("warn","Crashing","Giant seaweed","One of yours",crashLine,21504,null,detail,null);
@@ -454,7 +454,7 @@ public final class EviLivePanelTest {
           ||!EviTheme.palette().accent.equals(((javax.swing.border.MatteBorder)((javax.swing.border.CompoundBorder)stateCard.getBorder()).getOutsideBorder()).getMatteColor()))throw new AssertionError("a plain message clears the state");
         cp.backfillNotice(null);
         // which state, for each kind of nothing (the sentence is the one the card always showed)
-        String full=EviLivePlugin.noSuggestionMessage(true,false,0,0,null),none=EviLivePlugin.noSuggestionMessage(true,false,3,0,null);
+        String full=EviLivePlugin.noSuggestionMessage(true,0,0,null),none=EviLivePlugin.noSuggestionMessage(true,3,0,null);
         EviLivePanel.State slots=EviLivePlugin.emptyState(true,false,null,false,0,0,full),nothing=EviLivePlugin.emptyState(true,false,null,false,3,0,none);
         if(!EviLivePlugin.STATE_SLOTS.equals(slots.label)||!full.equals(slots.body)||slots.warn||slots.hasProgress())throw new AssertionError("a full Grand Exchange is its own state");
         if(!EviLivePlugin.STATE_NOTHING.equals(nothing.label)||!none.equals(nothing.body)||nothing.warn)throw new AssertionError("nothing passing is its own state, with its sentence unchanged");
@@ -526,7 +526,7 @@ public final class EviLivePanelTest {
     {
       AtomicReference<EviLivePanel> sref=new AtomicReference<>();
       java.util.concurrent.atomic.AtomicInteger saves=new java.util.concurrent.atomic.AtomicInteger(),laters=new java.util.concurrent.atomic.AtomicInteger();
-      SwingUtilities.invokeAndWait(()->{EviLivePanel sp=new EviLivePanel(()->{},()->{},()->{},()->{}, () -> { }, () -> { }, () -> { }, level -> { });sp.onShare(saves::incrementAndGet,laters::incrementAndGet);sref.set(sp);});
+      SwingUtilities.invokeAndWait(()->{EviLivePanel sp=new EviLivePanel(()->{},()->{},()->{},()->{}, () -> { }, () -> { }, () -> { });sp.onShare(saves::incrementAndGet,laters::incrementAndGet);sref.set(sp);});
       EviLivePanel sp=sref.get();
       SwingUtilities.invokeAndWait(()->{});
       if(sp.shareSection.isVisible())throw new AssertionError("the invitation is hidden until the plugin shows it");

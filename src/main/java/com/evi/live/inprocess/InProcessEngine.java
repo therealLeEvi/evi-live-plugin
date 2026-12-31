@@ -89,9 +89,8 @@ public final class InProcessEngine implements Answerer {
     if (m == null || buysReady(m)) return null;
     int have = Math.min(Math.max(0, m.hoursStored), BASIS_HOURS);
     if (!m.catchingUp && m.hoursStored < BASIS_HOURS && m.hoursUnavailable > 0)
-      return "Price history: " + have + " of " + BASIS_HOURS + " hours. The OSRS Wiki did not send the rest this time; EVI asks again"
-        + " in about half an hour. Buy suggestions start once it is complete.";
-    return "Loading price history: " + have + " of " + BASIS_HOURS + " hours. Buy suggestions start when it's done.";
+      return text("price-history-hours", have, BASIS_HOURS);
+    return text("loading-price", have, BASIS_HOURS);
   }
 
   /** Whether the latest prices are too old to quote a buy from at {@code now}: none at all counts as not stale (nothing is quoted). */
@@ -100,8 +99,7 @@ public final class InProcessEngine implements Answerer {
   /** The sidebar line while buys wait for fresh prices. ASCII only. */
   static String staleLine(long latestFetchedAtMs, long now) {
     long minutes = Math.max(0, (now - latestFetchedAtMs) / 60_000L);
-    return "The latest prices from the OSRS Wiki are " + minutes + " minutes old. Buy suggestions are paused until fresh prices"
-      + " arrive (they load while you are logged in).";
+    return text("latest-prices", minutes);
   }
 
   /**
@@ -284,7 +282,7 @@ public final class InProcessEngine implements Answerer {
   private void run(Job j) {
     try {
       Thread t = Thread.currentThread();
-      if (t != thread || onUiThread.getAsBoolean()) throw new IllegalStateException("EVI engine work attempted on " + t.getName() + ", not " + THREAD_NAME);
+      if (t != thread || onUiThread.getAsBoolean()) throw new IllegalStateException(text("engine-work", t.getName(), THREAD_NAME));
       j.done.complete(once(j));
     } catch (Throwable e) { // a failure here must never reach the game; the poll shows a plain sentence
       log.accept("EVI engine: " + e);
@@ -297,14 +295,14 @@ public final class InProcessEngine implements Answerer {
     if (m == null) return new Answer(j.query, null, text("price-data-has"), null, false, 0);
     String backfill = backfillLine(m);
     boolean ready = buysReady(m);
-    if (m.catalog == null) return new Answer(j.query, null, "Loading the item list from the OSRS Wiki...", backfill, ready, m.latestFetchedAtMs);
+    if (m.catalog == null) return new Answer(j.query, null, text("loading-item"), backfill, ready, m.latestFetchedAtMs);
     if (m.latest == null)
       return new Answer(j.query, null, text("waiting-for-the"), backfill, ready, m.latestFetchedAtMs);
     PluginJournal.EngineView jv;
     try {
       jv = EngineFeed.await(journal.view(j.at), JOURNAL_WAIT_MS);
     } catch (Exception e) {
-      log.accept("EVI engine: the journal could not be read (" + EngineFeed.why(e) + ")");
+      log.accept(text("engine-journal", EngineFeed.why(e)));
       jv = null;
     }
     if (jv == null) return new Answer(j.query, null, text("could-not-read-its"), backfill, ready, m.latestFetchedAtMs);

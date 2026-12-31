@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -138,22 +139,20 @@ public final class HistoryTier {
     var s = c.sized;
     double shareUsed = isFinite(o.maxVolumeShare) ? o.maxVolumeShare : Sizing.volumeShareForDuration(target == null ? Double.NaN : target);
     List<String> notes = new ArrayList<>();
-    if (s.cashLimited) notes.add("reduced from your usual size to what your current cash stack can afford");
-    if (s.stackLimited) notes.add("reduced so this one trade commits at most " + text(jsRound(o.maxStackShare * 100)) + "% of your cash stack");
+    if (s.cashLimited) notes.add(text("reduced-from-your"));
+    if (s.stackLimited) notes.add(text("reduced-one", digits(jsRound(o.maxStackShare * 100))));
     // Worded from whichever cap actually bound (the maintainer, 7 Oct 2026): under "Bigger positions" the WINDOW share
     // replaces the per-hour one (Sizing.orderSizeCap), so it is the one named.
     if (s.shareLimited) notes.add(isFinite(o.volumeWindowShare) && o.volumeWindowShare > 0
-      ? "reduced to " + text(jsRound(o.volumeWindowShare * 100))
-        + "% of what this item trades over your whole trade window, so the order isn't larger than the market absorbs"
-      : "reduced to " + text(jsRound(shareUsed * 100))
-        + "% of what this item trades in a typical hour, so the order isn't larger than the market absorbs");
-    if (s.durationLimited) notes.add("reduced to fit an estimated ~" + text(target) + "-minute trade");
-    if (s.limitLimited) notes.add("reduced to what EVI has seen left of this item's GE buy limit, which is all that can fill before the limit resets in 4 hours -- a bigger offer would sit part-filled until then");
+      ? text("reduced-what", digits(jsRound(o.volumeWindowShare * 100)))
+      : text("reduced-what-item", digits(jsRound(shareUsed * 100))));
+    if (s.durationLimited) notes.add(text("reduced-fit", digits(target)));
+    if (s.limitLimited) notes.add(text("reduced-what-has"));
     if (c.ageMinutes != null && c.ageMinutes > Prices.MAX_PRICE_AGE_MINUTES)
-      notes.add("note that one side of this item's price is about " + text(jsRound(c.ageMinutes / 60)) + " hour(s) old, so the current spread may not be real");
+      notes.add(text("note-one", digits(jsRound(c.ageMinutes / 60))));
     Pick out = new Pick((int) h.itemId, h.name, "buy", s.quantity, c.p.low, c.p.high, "personal");
     out.trades = h.trades;
-    out.reasoning = "You've flipped this " + h.trades + " time" + (h.trades == 1 ? "" : "s") + " with a " + text(jsRound(h.winRate * 100))
+    out.reasoning = "You've flipped this " + h.trades + " time" + (h.trades == 1 ? "" : "s") + " with a " + digits(jsRound(h.winRate * 100))
       + "% win rate and ~" + gp(h.avgProfit) + " GP average profit. Suggested quantity matches your typical size (" + s.quantity + ")"
       + (notes.isEmpty() ? "" : " -- " + String.join("; ", notes)) + "; buy near " + Js.groupedUs(c.p.low) + " gp, aim to sell near "
       + Js.groupedUs(c.p.high) + " gp for a predicted ~" + gp(c.predictedProfit) + " gp.";

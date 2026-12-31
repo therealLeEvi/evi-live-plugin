@@ -179,7 +179,7 @@ public final class CsvImport {
   static Long parseTime(String value) {
     if (value == null || jsTrim(value).isEmpty()) return null;
     Matcher m = ISO.matcher(jsTrim(value));
-    if (!m.matches()) throw new IllegalArgumentException("Use ISO timestamps with Z or an explicit timezone offset.");
+    if (!m.matches()) throw new IllegalArgumentException(text("use-iso"));
     int year = Integer.parseInt(m.group(1)), month = Integer.parseInt(m.group(2)), day = Integer.parseInt(m.group(3));
     int hour = Integer.parseInt(m.group(4)), minute = Integer.parseInt(m.group(5));
     int second = m.group(6) == null ? 0 : Integer.parseInt(m.group(6));
@@ -283,13 +283,13 @@ public final class CsvImport {
    * found, when the profit is not confirmed as after tax, or when the mapping names a column that is not there.
    */
   static Preview previewTable(List<List<String>> table, Map<String, Integer> mapping, Options options) {
-    if (table == null || table.size() < 2 || table.size() > MAX_ROWS + 1) throw new IllegalArgumentException("Choose a table with a header and at least one trade.");
+    if (table == null || table.size() < 2 || table.size() > MAX_ROWS + 1) throw new IllegalArgumentException(text("choose-table"));
     int width = table.get(0).size();
     if (width > MAX_COLUMNS) throw new IllegalArgumentException("Too many columns.");
     for (var e : mapping.entrySet())
       if (!FIELDS.contains(e.getKey()) || e.getValue() == null || e.getValue() < 0 || e.getValue() >= width) throw new IllegalArgumentException("Invalid column mapping.");
     if (!mapping.containsKey("item")) throw new IllegalArgumentException("Map the item column.");
-    if (!mapping.containsKey("profit") && !mapping.containsKey("netProceeds")) throw new IllegalArgumentException("Map net profit or actual net sale proceeds.");
+    if (!mapping.containsKey("profit") && !mapping.containsKey("netProceeds")) throw new IllegalArgumentException(text("map-net"));
     if (!"after-tax".equals(options.profitMeaning))
       throw new IllegalArgumentException(text("confirm-that-the"));
     String source = jsTrim(options.source == null ? "" : options.source);
@@ -313,17 +313,17 @@ public final class CsvImport {
         Double price = parseNumber(read(row, mapping, "buyPrice"), options.decimal);
         Double capital = parseNumber(read(row, mapping, "capital"), options.decimal);
         Double profit = parseNumber(read(row, mapping, "profit"), options.decimal);
-        if (quantity != null && (!safeInteger(quantity) || quantity < 0)) throw new IllegalArgumentException("Quantity must be a whole number and cannot be negative.");
+        if (quantity != null && (!safeInteger(quantity) || quantity < 0)) throw new IllegalArgumentException(text("quantity-must"));
         if (price != null && price < 0) throw new IllegalArgumentException("Buy price cannot be negative.");
         if (capital == null && quantity != null && price != null) capital = quantity * price;
         if (capital != null && (Double.isNaN(capital) || Double.isInfinite(capital) || capital < 0 || capital > MAX_SAFE)) throw new IllegalArgumentException("Invalid total cost.");
         Double proceeds = parseNumber(read(row, mapping, "netProceeds"), options.decimal);
         if (proceeds != null && proceeds < 0) throw new IllegalArgumentException("Net proceeds cannot be negative.");
         if (profit == null) {
-          if (proceeds == null || capital == null) throw new IllegalArgumentException("Profit cannot be derived without net proceeds and cost.");
+          if (proceeds == null || capital == null) throw new IllegalArgumentException(text("profit-cannot"));
           profit = proceeds - capital;
         }
-        if (!safeInteger(profit)) throw new IllegalArgumentException("Net profit must be a whole GP amount.");
+        if (!safeInteger(profit)) throw new IllegalArgumentException(text("net-profit"));
         if (proceeds != null && capital != null && Math.abs(profit - (proceeds - capital)) > 0.5) throw new IllegalArgumentException("Profit conflicts with proceeds minus cost.");
         Long boughtAt = parseTime(read(row, mapping, "boughtAt"));
         Long soldAt = parseTime(read(row, mapping, "soldAt"));
@@ -331,14 +331,14 @@ public final class CsvImport {
         Double hold = boughtAt != null && soldAt != null ? (soldAt - boughtAt) / 3600000.0 : null;
         String rawId = read(row, mapping, "sourceId"), rawAccount = read(row, mapping, "account");
         String sourceId = jsTrim(rawId == null ? "" : rawId), account = jsTrim(rawAccount == null ? "" : rawAccount);
-        if (sourceId.length() > 200 || account.length() > 100) throw new IllegalArgumentException("Source ID or account label is too long.");
+        if (sourceId.length() > 200 || account.length() > 100) throw new IllegalArgumentException(text("source-id"));
         String signature = jsonArray(lower, account, quantity, capital, profit, boughtAt, soldAt);
         String fp = "generic:" + (sourceId.isEmpty() ? jsonArray(source, signature) : jsonArray(source, account, sourceId));
         Seen previous = seen.get(fp);
         if (previous != null && !previous.signature.equals(signature)) throw new IllegalArgumentException("The same source ID has conflicting trade values.");
         if (previous == null) seen.put(fp, new Seen(i + 1, signature));
         if (sourceId.isEmpty()) out.warnings.add(new Note(i + 1, text("no-trade-id")));
-        if (hold == null) out.warnings.add(new Note(i + 1, "Hold time unavailable; it will not be guessed."));
+        if (hold == null) out.warnings.add(new Note(i + 1, text("hold-time")));
         Record r = new Record();
         r.row = i + 1;
         r.fp = fp;

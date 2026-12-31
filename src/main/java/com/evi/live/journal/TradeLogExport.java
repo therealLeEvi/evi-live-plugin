@@ -1,5 +1,6 @@
 package com.evi.live.journal;
 
+import static com.evi.live.Texts.text;
 import lombok.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
@@ -36,12 +37,11 @@ public final class TradeLogExport {
   /** The folder, inside the plugin's data folder, the file is saved in. */
   public static final String SHARE_DIR = "share";
   /** One table: an {@code offer} row leaves the flip columns empty and a {@code flip} row the offer columns. */
-  static final String HEADER = "record,ref,item_id,item_name,side,state,price,evi_price,evi_link,quantity,filled,cancelled,ended_unseen,known_start,"
-    + "ticks_to_fill,first_seen_utc,last_seen_utc,completed_utc,matched,buy_ref,sell_refs,cost,proceeds,profit,first_buy_utc,last_sell_utc";
+  static final String HEADER = text("record-ref");
   static final int COLUMNS = HEADER.split(",", -1).length;
   static final String EOL = "\r\n";
   private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
-  private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).withZone(ZoneOffset.UTC);
+  private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern(text("yyyy-mm"), Locale.US).withZone(ZoneOffset.UTC);
 
   /** The file's name for a (local) day: a second save on the same day replaces that day's file. */
   public static String fileName(LocalDate day) { return "evi-trade-log-" + day + ".csv"; }

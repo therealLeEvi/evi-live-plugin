@@ -50,7 +50,7 @@ public final class GeSlots {
     if (capacity == null || !capacity.tight) return null;
     Integer n = capacity.collectable;
     return n != null && n > 0
-      ? "All GE slots are in use, but " + n + " finished offer" + (n == 1 ? "" : "s") + " can be collected to free one."
+      ? text("all-ge", n, (n == 1 ? "" : "s"))
       : text("all-ge-slots");
   }
 

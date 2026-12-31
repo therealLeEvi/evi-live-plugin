@@ -52,7 +52,7 @@ final class ImportView extends JPanel {
   static final String WAITING_LINE = text("waiting-line");
   static final String COPY = "Copy folder location";
   static final String COPIED = text("copied");
-  static final String NOT_COPIED = "EVI could not reach the clipboard. The folder is ";
+  static final String NOT_COPIED = text("could-not");
   static final String N_NOTE = "eviImportNote";
   static final String COLUMNS_HEAD = "HOW EVI READ THE COLUMNS";
   static final String TAKE_HEAD = "WHAT WOULD BE IMPORTED";

@@ -194,7 +194,7 @@ public final class PickChain {
     if (!demoted.isEmpty()) {
       Pick best = demoted.get(0);
       best.demoted = true;
-      best.reasoning += " No other candidate passed this check right now, which is why this one is shown.";
+      best.reasoning += text("no-other");
       return best;
     }
     if (!blocked.isEmpty() && o.onBlocked != null) o.onBlocked.accept(Collections.unmodifiableList(blocked));

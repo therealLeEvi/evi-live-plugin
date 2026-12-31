@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -79,8 +80,7 @@ public final class HoldingsAdvice {
         gone.level = "caution";
         gone.label = "Holding, outcome unknown";
         gone.figures = gp(qty) + " · last listed at " + gp(p.endedUnseenPrice);
-        gone.message = "Bought for " + gp(cost) + ". EVI last saw it listed at " + gp(p.endedUnseenPrice)
-          + " gp and the listing was gone at your next login, so EVI can't tell whether it sold. No profit is claimed.";
+        gone.message = text("bought-last", gp(cost), gp(p.endedUnseenPrice));
         rows.add(gone);
         continue;
       }
@@ -101,8 +101,7 @@ public final class HoldingsAdvice {
         row.level = "info";
         row.label = "Holding";
         row.figures = gp(qty) + " · cost " + gp(cost);
-        row.message = "Cost " + gp(cost) + (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : "")
-          + ". No current price, so EVI can't say what it's worth today.";
+        row.message = text("cost-no", gp(cost), (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : ""));
         rows.add(row);
         continue;
       }
@@ -113,8 +112,7 @@ public final class HoldingsAdvice {
       row.level = net >= 0 ? "info" : "caution";
       row.label = net >= 0 ? "Holding" : "Holding, under water";
       row.figures = gp(qty) + " · " + (net >= 0 ? "+" : "") + gp(net) + " after tax";
-      row.message = "Bought for " + gp(cost) + (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : "")
-        + ". Listed because you own it, not as advice to sell.";
+      row.message = text("bought-listed", gp(cost), (hasBreakEven ? ". Break-even " + gp(breakEven) + " each" : ""));
       rows.add(row);
     }
     List<Integer> idx = new ArrayList<>();

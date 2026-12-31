@@ -22,9 +22,9 @@ import net.runelite.client.config.*;
 // between two existing ones without renumbering anything.
 // (That list is the 28 Sept state. "Trading profile" has since been HIDDEN, 6 Oct 2026: it keeps its
 // keyName and position so a stored value still loads, but no longer appears in the panel. The same
-// day "riskLevel" and "includeMarketSuggestions" were retired the same way, each replaced by an item
-// under a NEW keyName -- riskLevelV2 and includeMarketWide -- so that every player, not only fresh
-// installs, starts at Low with market-wide suggestions on.)
+// day "includeMarketSuggestions" was retired, replaced by an item under a NEW keyName, so that every
+// player, not only fresh installs, starts with market-wide suggestions on. 31 Dec 2026: the settings that were
+// hidden and did nothing, the risk levels among them, are no longer declared; what is stored stays unread.)
 //
 // The ordering principle: the first section holds what a player actually adjusts, the second decides
 // where picks come from, and the last two are collapsed because they are either experimental or
@@ -72,24 +72,6 @@ public interface EviLiveConfig extends Config {
 
   // ------------------------------------------------------------------ What to trade
 
-  // NEW keyName on 6 Oct 2026 (the maintainer's decision), so EVERY player -- new or existing -- starts at Low
-  // and chooses a level knowingly. The old "riskLevel" item below only ever tuned the history tier;
-  // carrying a stored High over under the same key would have silently become High on the market
-  // tier too. First in the section because it is now the one trading choice a player makes. The
-  // sidebar's three buttons write this same key, so the panel and this setting cannot disagree.
-  // HIDDEN since 7 Oct 2026, with the sidebar's buttons, until the levels are calibrated on live sells
-  // (RiskLevel.SHOWN is the one switch). keyName and return type are unchanged, so a value stored while it was
-  // visible still loads; while hidden the request never sends it. The description names no odds, permanently.
-  @ConfigItem(
-    keyName = "riskLevelV2",
-    name = "Risk level",
-    description = "How much risk you accept. Higher levels add slower or more volatile items.",
-    section = tradeSection,
-    position = 10,
-    hidden = !RiskLevel.SHOWN
-  )
-  default RiskLevel riskLevelV2() { return RiskLevel.LOW; }
-
   @ConfigItem(
     keyName = "minProfitTier",
     name = "Minimum profit per trade",
@@ -107,19 +89,6 @@ public interface EviLiveConfig extends Config {
     position = 12
   )
   default TradePace tradePace() { return TradePace.NONE; }
-
-  // RETIRED 6 Oct 2026, replaced by riskLevelV2 above. Kept as a hidden item under the same keyName
-  // and return type so a stored LOW/MEDIUM/HIGH is still a valid value for the config loader (the
-  // project's rule for config changes). NOTHING reads it: suggestionQuery sends riskLevelV2 only.
-  @ConfigItem(
-    keyName = "riskLevel",
-    name = "Risk level (old)",
-    description = "Replaced by Risk level. Kept so nothing you chose is lost; it no longer has any effect.",
-    section = tradeSection,
-    position = 18,
-    hidden = true
-  )
-  default RiskLevel riskLevel() { return RiskLevel.LOW; }
 
   @ConfigItem(
     keyName = "maxTradeShare",
@@ -202,18 +171,6 @@ public interface EviLiveConfig extends Config {
   )
   default boolean includeMarketWide() { return true; }
 
-  // RETIRED 6 Oct 2026, replaced by includeMarketWide above. Hidden under the same keyName and type
-  // so a stored value still loads. NOTHING reads it -- not the query, not the no-suggestion message.
-  @ConfigItem(
-    keyName = "includeMarketSuggestions",
-    name = "Include market-wide suggestions (old)",
-    description = "Replaced by the setting of the same name. Kept so a stored value still loads; no effect.",
-    section = advancedSection,
-    position = 49,
-    hidden = true
-  )
-  default boolean includeMarketSuggestions() { return true; }
-
   @ConfigItem(
     keyName = "suggestIdleInventory",
     name = "Suggest selling idle inventory",
@@ -251,28 +208,6 @@ public interface EviLiveConfig extends Config {
   )
   default ForecastHorizon exitRiskCheck() { return ForecastHorizon.OFF; }
 
-  // Off by default, under a NEW keyName. It originally shipped on by default under keyName
-  // "marginSafetyCushion", and RuneLite writes every default into the stored profile the first time
-  // the plugin loads -- so just flipping the default under the old key would have left anyone who'd
-  // already run that build stuck with a stored "true". Measured against live Wiki data, that check
-  // blocked every candidate (0 of 40 market-wide picks, 0 of 5 personal-history picks passed,
-  // including a real, high-volume thin-margin flip) and the bridge then returned no suggestion at
-  // all: its volatility estimate counts the ordinary bounce between an item's buy and sell prices
-  // (the very margin being flipped) as price movement, and scales it over a fixed 2-hour window.
-  // Stays opt-in until that measurement is redesigned -- see the project notes of 17 Sept 2026.
-  @ConfigItem(
-    keyName = "requireMarginAboveNoise",
-    name = "Require margin above price noise",
-    description = "Experimental and far too strict: skips almost every trade. Best left off.",
-    section = advancedSection,
-    position = 37,
-    // 12 Nov 2026: hidden. The built-in engine never received this check (Engine.Hooks.cushion is not supplied), so the
-    // switch did nothing while the no-suggestion text could still blame it. The key stays so a stored value is not
-    // orphaned; see cushionOn() in EviLivePlugin.
-    hidden = true
-  )
-  default boolean marginSafetyCushion() { return false; }
-
   // Off by default, deliberately. EVI already computes BETTER abort advice than the alternatives --
   // the relist advice names the BREAK-EVEN, which the plugin's own offerDriftHint cannot -- and then only
   // whispers it into a sidebar nobody is watching during a 2-24 hour hold. This closes a DELIVERY
@@ -288,22 +223,6 @@ public interface EviLiveConfig extends Config {
     position = 38
   )
   default boolean notifyAdvice() { return false; }
-
-  // Hidden, not removed: it currently has no effect. "Skip" used to drop a candidate on an
-  // unfavourable forecast, but the forecast was measured to be wrong more often than right, so
-  // skipping is switched off in the engine (FORECAST_MAY_DROP_CANDIDATES). A
-  // setting that does nothing is the least clear thing a settings panel can show. Kept under its
-  // keyName so a stored choice survives, and so it can be unhidden if a recalibrated forecast earns
-  // the right to rule trades out again.
-  @ConfigItem(
-    keyName = "forecastPolicy",
-    name = "On an unfavorable forecast",
-    description = "Inactive: the exit-risk check only warns and never skips a trade.",
-    section = advancedSection,
-    position = 51,
-    hidden = true
-  )
-  default ForecastPolicy forecastPolicy() { return ForecastPolicy.WARN; }
 
   // ----------------------------------------------------------- Display and controls
 

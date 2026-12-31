@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -59,7 +60,7 @@ public final class Engine {
   static final int MAX_POSITIONS = 3;
   /** How many held-back rows the answer carries (the rest go to the suggestion log only). */
   static final int HELD_BACK_SHOWN = 3;
-  private static final String MEMBERS_NOTE = " Note: this is a members item, so it can only be traded on a members world -- not this one.";
+  private static final String MEMBERS_NOTE = text("note-members");
 
   // ========================================================================================== the inputs
 
@@ -441,7 +442,7 @@ public final class Engine {
     String account = emptyAsNull(query.get("account"));
     AccountView v = view == null ? AccountView.nobody() : view;
     if (!Objects.equals(v.account, account))
-      throw new IllegalArgumentException("the account view (" + v.account + ") is not the account the request names (" + account + ")");
+      throw new IllegalArgumentException(text("account-view", v.account, account));
     Run run = null;
     try {
       run = new Run(query, v, journal, allAccountsJournalOffers, market == null ? new MarketData() : market, prefs == null ? Prefs.DEFAULT : prefs,
@@ -626,12 +627,10 @@ public final class Engine {
         else {
           Worth own = worthOf(historyPick), wide = worthOf(suggestion);
           if (own.value >= wide.value) {
-            heldBack.add(new HeldBack(suggestion.itemId, "A market-wide pick worth about " + gp(wide.value) + " gp, set aside for your own "
-              + historyPick.name + " at about " + gp(own.value) + " gp."));
+            heldBack.add(new HeldBack(suggestion.itemId, text("market-wide", gp(wide.value), historyPick.name, gp(own.value))));
             suggestion = historyPick;
           } else {
-            heldBack.add(new HeldBack(historyPick.itemId, "Your own " + historyPick.name + " is worth about " + gp(own.value)
-              + " gp at the price buyers are paying, against " + gp(wide.value) + " gp for this market-wide pick, so EVI set your history aside this time."));
+            heldBack.add(new HeldBack(historyPick.itemId, text("your-own", historyPick.name, gp(own.value), gp(wide.value))));
           }
         }
       }
@@ -659,9 +658,7 @@ public final class Engine {
           suggestion = stepped;
           steppedDown = true;
           suggestion.belowUsualBar = minProfit;
-          suggestion.reasoning = (suggestion.reasoning != null && !suggestion.reasoning.isEmpty() ? suggestion.reasoning + " " : "")
-            + "Smaller than usual: nothing reached the " + gp(minProfit)
-            + " gp Auto is aiming for with this cash stack, so this is the best trade available right now. Every safety check still applies to it.";
+          suggestion.reasoning = text("smaller-than", (suggestion.reasoning != null && !suggestion.reasoning.isEmpty() ? suggestion.reasoning + " " : ""), gp(minProfit));
         }
       }
       // --- further positions, only when asked for: each ranked on the cash still unspent, through every check
@@ -812,7 +809,7 @@ public final class Engine {
     MarketTier.Ranking ranking() {
       if (marketRanking != null) return marketRanking;
       ItemCatalog catalog = catalog();
-      if (volumes == null) throw new Unavailable("the latest hour's volumes are not available");
+      if (volumes == null) throw new Unavailable(text("latest-hour"));
       var shared = new MarketTier.Options();
       shared.targetDurationMinutes = target == null ? Double.NaN : target;
       shared.now = now;

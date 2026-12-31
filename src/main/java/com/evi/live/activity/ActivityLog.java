@@ -1,5 +1,6 @@
 package com.evi.live.activity;
 
+import static com.evi.live.Texts.text;
 import com.google.gson.*;
 import java.io.IOException;
 import java.io.InputStream;
@@ -98,7 +99,7 @@ public final class ActivityLog {
         dropped.incrementAndGet();
       }
     } catch (RuntimeException e) {
-      once("record", "EVI activity log: a record could not be queued: " + e);
+      once("record", text("activity-log-record", e));
     }
   }
 
@@ -110,7 +111,7 @@ public final class ActivityLog {
       if (!m.equals(monthOf.put(account, m))) closeOlderMonths(account, name);
       Filepath f = dir.joinSegment(name);
       if (f.isFile() && f.size() > MAX_BYTES) {
-        once("full:" + name, "EVI activity log: " + name + " reached 50 MB; nothing more is written to it this month");
+        once("full:" + name, text("activity-log-reached", name));
         return;
       }
       int d = dropped.getAndSet(0);
@@ -119,7 +120,7 @@ public final class ActivityLog {
         out.write((line.toString() + "\n").getBytes(StandardCharsets.UTF_8));
       }
     } catch (IOException | RuntimeException e) {
-      once("write", "EVI activity log: a line could not be written (EVI itself is unaffected): " + e);
+      once("write", text("activity-log-line", e));
     }
   }
 
@@ -148,7 +149,7 @@ public final class ActivityLog {
         f.deleteIfExists();
       }
     } catch (IOException | RuntimeException e) {
-      once("gzip", "EVI activity log: an older month could not be compressed (left as it is): " + e);
+      once("gzip", text("activity-log-older", e));
     }
   }
 

@@ -240,7 +240,9 @@ public final class PriceDataService {
    * price-data thread (the archive's files are touched nowhere else). Returns at once. Completes exceptionally when the layer
    * is shut down, or has not loaded yet (a previous generation still running, or no first tick). No request is made.
    */
-  public CompletableFuture<List<HourBucket>> readHours(long fromTs) {
+  public CompletableFuture<List<HourBucket>> readHours(long fromTs) { return read(archive, fromTs); }
+
+  private CompletableFuture<List<HourBucket>> read(HourlyArchive from, long fromTs) {
     CompletableFuture<List<HourBucket>> f = new CompletableFuture<>();
     if (closed) {
       f.completeExceptionally(new IllegalStateException("the price layer is shut down"));
@@ -250,8 +252,8 @@ public final class PriceDataService {
       executor.execute(() -> {
         try {
           ioCheck();
-          if (predecessor != null || !loaded) throw new IllegalStateException("the price layer has not loaded its archive yet");
-          f.complete(archive.read(fromTs, Long.MAX_VALUE));
+          if (predecessor != null || !loaded) throw new IllegalStateException(text("price-layer"));
+          f.complete(from.read(fromTs, Long.MAX_VALUE));
         } catch (Throwable t) { // reaches the caller's future, never the game
           f.completeExceptionally(t);
         }
@@ -277,27 +279,7 @@ public final class PriceDataService {
    * Every readable stored five-minute period from {@code fromTs} (unix seconds) on, oldest first, read on the price-data
    * thread. Returns at once; completes exceptionally exactly as {@link #readHours} does. No request is made.
    */
-  public CompletableFuture<List<HourBucket>> readFiveMinutes(long fromTs) {
-    CompletableFuture<List<HourBucket>> f = new CompletableFuture<>();
-    if (closed) {
-      f.completeExceptionally(new IllegalStateException("the price layer is shut down"));
-      return f;
-    }
-    try {
-      executor.execute(() -> {
-        try {
-          ioCheck();
-          if (predecessor != null || !loaded) throw new IllegalStateException("the price layer has not loaded its archive yet");
-          f.complete(fiveArchive.read(fromTs, Long.MAX_VALUE));
-        } catch (Throwable t) { // reaches the caller's future, never the game
-          f.completeExceptionally(t);
-        }
-      });
-    } catch (RejectedExecutionException e) {
-      f.completeExceptionally(e);
-    }
-    return f;
-  }
+  public CompletableFuture<List<HourBucket>> readFiveMinutes(long fromTs) { return read(fiveArchive, fromTs); }
 
   /** Stops taking work. Orderly: never interrupts; a request in flight finishes and nothing new starts. */
   public void shutdown() {
@@ -347,7 +329,7 @@ public final class PriceDataService {
 
   private void ioCheck() {
     if (Thread.currentThread() != thread)
-      throw new IllegalStateException("EVI price data work attempted on " + Thread.currentThread().getName() + ", not " + THREAD_NAME);
+      throw new IllegalStateException(text("price-data", Thread.currentThread().getName(), THREAD_NAME));
   }
 
   /** The one-shot chain: only the most recently scheduled tick runs; an older one finds its token stale and returns. */
@@ -426,11 +408,11 @@ public final class PriceDataService {
         pruneFive(now); // five-minute prices age out even while the setting is off
       } catch (IOException | RuntimeException e) {
         // they are the graph's alone: a folder that cannot be read must never keep the engine's readings from being built
-        log.accept("EVI prices: could not tidy the five-minute price folder: " + e.getMessage());
+        log.accept(text("prices-could-not-tidy", e.getMessage()));
       }
       if (!stored.isEmpty()) rebuild(now);
     } catch (IOException e) {
-      log.accept("EVI prices: could not read the price folder: " + e.getMessage());
+      log.accept(text("prices-could-not-read", e.getMessage()));
     }
     publish(clock.getAsLong());
   }
@@ -460,7 +442,7 @@ public final class PriceDataService {
         builtAt = after; // tried: not again on every tick; the next attempt comes with the next due rebuild
         builtMono = mono.getAsLong();
         dirty = false;
-        log.accept("EVI prices: the price readings could not be rebuilt: " + e.getMessage());
+        log.accept(text("prices-price", e.getMessage()));
       }
     }
     publish(after);
@@ -561,7 +543,7 @@ public final class PriceDataService {
       requested(K_MAPPING, true);
     } catch (IOException | RuntimeException e) {
       requested(K_MAPPING, false);
-      log.accept("EVI prices: item list not fetched (" + e.getMessage() + "); retrying in " + (notBefore[K_MAPPING] - mono.getAsLong()) / 1000 + " s");
+      log.accept(text("prices-item", e.getMessage(), (notBefore[K_MAPPING] - mono.getAsLong()) / 1000));
       return;
     }
     saveMappingCache(body, catalogDay);
@@ -575,7 +557,7 @@ public final class PriceDataService {
       requested(K_LATEST, true);
     } catch (IOException | RuntimeException e) {
       requested(K_LATEST, false);
-      log.accept("EVI prices: latest prices not fetched (" + e.getMessage() + ")");
+      log.accept(text("prices-latest", e.getMessage()));
     }
   }
 
@@ -634,7 +616,7 @@ public final class PriceDataService {
     if (n >= HOUR_TRIES) {
       skipped.add(ts);
       skippedAt.put(ts, mono.getAsLong());
-      log.accept("EVI prices: hour " + ts + " failed " + n + " times (" + what + ": " + e.getMessage() + "); set aside, asked for again in 30 minutes");
+      log.accept(text("prices-hour", ts, n, what, e.getMessage()));
     } else {
       log.accept("EVI prices: hour " + ts + " " + what + " (" + e.getMessage() + ")");
     }
@@ -698,7 +680,7 @@ public final class PriceDataService {
       knownFive.addAll(fiveArchive.answeredEmpty());
       pruneFive(now);
     } catch (IOException e) {
-      log.accept("EVI prices: could not read the five-minute price folder: " + e.getMessage());
+      log.accept(text("prices-could-not-read-five", e.getMessage()));
     }
   }
 
@@ -757,9 +739,9 @@ public final class PriceDataService {
     int n = fiveFailures.merge(ts, 1, Integer::sum);
     if (n >= HOUR_TRIES) {
       skippedFive.put(ts, mono.getAsLong());
-      log.accept("EVI prices: five-minute period " + ts + " failed " + n + " times (" + what + ": " + e.getMessage() + "); set aside, asked for again in 30 minutes");
+      log.accept(text("prices-five", ts, n, what, e.getMessage()));
     } else {
-      log.accept("EVI prices: five-minute period " + ts + " " + what + " (" + e.getMessage() + ")");
+      log.accept(text("prices-five-minute", ts, what, e.getMessage()));
     }
   }
 
@@ -857,7 +839,7 @@ public final class PriceDataService {
       ArchiveFiles.writeNew(root.joinSegment("mapping-" + day + ".json.gz"), HourlyArchive.gzip(body));
       pruneMappingFiles(day, clock.getAsLong());
     } catch (IOException e) {
-      log.accept("EVI prices: could not save the item list: " + e.getMessage());
+      log.accept(text("prices-could-not-save", e.getMessage()));
     }
   }
 

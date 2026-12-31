@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.Tax;
@@ -75,11 +76,7 @@ public final class Patience {
     s.sellPrice = r.price;
     String versus = r.price >= s.breakEvenPrice
       ? "which clears your break-even"
-      : "still under your break-even, a loss of about " + localeUs(Math.abs(net)) + " gp instead of " + localeUs(s.lossIfSoldNow);
-    s.reasoning = ((s.reasoning == null ? "" : s.reasoning) + " Patient price: " + localeUs(r.price)
-      + " gp, the typical high of the last 24 hours (" + versus + "). "
-      + "In EVI's market test, holdings under break-even listed at the day's typical high usually sold there within the hour "
-      + "and did better than selling at the last price. Not a promise: if it has not sold by the end of your pace, the market "
-      + "price is the one to judge by.").trim();
+      : text("still-under", localeUs(Math.abs(net)), localeUs(s.lossIfSoldNow));
+    s.reasoning = (text("patient-price", (s.reasoning == null ? "" : s.reasoning), localeUs(r.price), versus)).trim();
   }
 }

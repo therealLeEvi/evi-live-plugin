@@ -288,7 +288,7 @@ public final class EviLivePriceGraphTest {
     AtomicReference<EviLivePanel> built = new AtomicReference<>();
     List<ItemView.Target> opened = new ArrayList<>();
     SwingUtilities.invokeAndWait(() -> {
-      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { });
+      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { });
       built.set(panel);
       panel.onOpenItem(opened::add);
       List<EviLivePlugin.OfferRow> rows = new ArrayList<>();
@@ -442,6 +442,16 @@ public final class EviLivePriceGraphTest {
     same(null, EviLivePlugin.offerOf(note(3, "Crashing", null, null), offers), "no offer on the item");
     same(null, EviLivePlugin.offerOf(note(2, "Below break-even", null, null), offers), "a sell note never opens a buy");
     same(null, EviLivePlugin.offerOf(note(2, "Holding", null, true), offers), "a holding keeps its own menu");
+    // 31 Dec 2026: the engine's below-break-even and margin-gone notes carry NO label at all. Read as the plugin reads them; a
+    // throw here ends the whole poll, so the player gets no suggestion until the offer is gone.
+    EviLivePlugin.RelistAdvice[] bare = new com.google.gson.Gson().fromJson("[{\"itemId\":1,\"message\":\"Selling now is a loss.\",\"belowBreakEven\":true},"
+      + "{\"itemId\":2,\"name\":\"Only\",\"message\":\"The margin is gone.\",\"belowBreakEven\":false},{\"itemId\":1,\"message\":\"Which offer?\",\"belowBreakEven\":false}]", EviLivePlugin.RelistAdvice[].class);
+    List<EviLivePlugin.ActiveOffer> each = java.util.Arrays.asList(buy, sell, only);
+    List<EviLivePlugin.AdviceCard> unlabelled = EviLivePlugin.offerCards(each, null, null, bare, null, true);
+    if (unlabelled.size() != 3 || unlabelled.get(0).label != null) throw new AssertionError("a note without a label is still shown: " + unlabelled.size());
+    same(sell, EviLivePlugin.offerOf(bare[0], each), "a below-break-even note is about the sell, label or not");
+    same(only, EviLivePlugin.offerOf(bare[1], each), "a note without a label on an item with one offer: that one");
+    same(null, EviLivePlugin.offerOf(bare[2], each), "bought and sold at once and no label: no offer, not a guess");
     // the labels above are the engine's own words: a renamed one would quietly lose its arrow
     java.util.Set<String> engine = new java.util.HashSet<>();
     for (String file : new String[]{"BuyAdvice", "BuyProgress", "SellAdvice"}) {
@@ -464,7 +474,7 @@ public final class EviLivePriceGraphTest {
     AtomicReference<EviLivePanel> built = new AtomicReference<>();
     List<ItemView.Target> opened = new ArrayList<>();
     SwingUtilities.invokeAndWait(() -> {
-      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { });
+      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { });
       built.set(panel);
       panel.onOpenItem(opened::add);
       panel.applyTheme(PanelTheme.RUNELITE);

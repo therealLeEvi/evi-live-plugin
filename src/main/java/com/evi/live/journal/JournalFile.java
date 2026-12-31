@@ -205,14 +205,14 @@ final class JournalFile {
       BiConsumer<Filepath, String> seam = appendSeam;
       if (seam != null) seam.accept(f, "before");
       long before = ch.size();
-      if (before != expectedSize) throw new ConcurrentWrite("journal changed on disk: " + before + " bytes, expected " + expectedSize);
+      if (before != expectedSize) throw new ConcurrentWrite(text("journal-changed", before, expectedSize));
       if (before > MAX_BYTES) throw new JournalException(TOO_LARGE);
       ByteBuffer buf = ByteBuffer.wrap(bytes);
       while (buf.hasRemaining()) ch.write(buf);
       ch.force(true);
       if (seam != null) seam.accept(f, "after");
       long after = ch.size();
-      if (after != before + bytes.length) throw new ConcurrentWrite("journal grew by " + (after - before) + " bytes, expected " + bytes.length);
+      if (after != before + bytes.length) throw new ConcurrentWrite(text("journal-grew", (after - before), bytes.length));
       return after;
     }
   }

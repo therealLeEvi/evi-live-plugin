@@ -124,7 +124,7 @@ public class EviLivePlugin extends Plugin {
   /** The status line before the engine's first answer (the name is from the build that still had a bridge mode). */
   static final String IN_PROCESS_WAITING="Waiting for prices from the OSRS Wiki.";
   /** The suggestion card while buys wait for the price history and nothing else applies. ASCII. */
-  static final String BUYS_PAUSED="Buy suggestions are paused while EVI loads price history.";
+  static final String BUYS_PAUSED=text("buy-suggestions");
   static final String BUYS_PAUSED_STALE=text("buys-paused-stale");
   /** How long a helper thread (never the client thread) waits for the sender after shutDown before logging that it is still busy. */
   static final long SENDER_STOP_WAIT_MS=10_000;
@@ -157,16 +157,6 @@ public class EviLivePlugin extends Plugin {
   private final Set<Integer> skippedItemIds=ConcurrentHashMap.newKeySet();
   /** The config group every EviLiveConfig item lives in. */
   static final String CONFIG_GROUP="evilive";
-  /** The keyName the sidebar's risk buttons write -- the SAME key as the settings panel's Risk level
-   *  (EviLiveConfig.riskLevelV2), so the two can never disagree. */
-  static final String RISK_KEY="riskLevelV2";
-  /** "Max share of cash per trade" (EviLiveConfig.maxTradeShare): with High it decides the line under the risk buttons. */
-  static final String SHARE_KEY="maxTradeShare";
-  /** Whether the risk levels reach the request at all. RiskLevel.SHOWN, the one switch, and false since 7 Oct 2026:
-   *  while false NO risk= is ever sent, whatever riskLevelV2 holds, so every player is asked at Low -- the bridge's own
-   *  default -- exactly as a default player always was. A field rather than the bare constant only so a test can
-   *  still drive the dormant path; nothing in the plugin writes it. */
-  private boolean riskLevelsShown=RiskLevel.SHOWN;
   // Skips, per account, for four hours (see SkipMemory). Backed by RuneLite's per-account RS-profile
   // configuration; read lazily, so a plugin built without injection (the tests) simply has no profile
   // and falls back to the session set above. Not final so a test can supply its own store and clock.
@@ -426,8 +416,7 @@ public class EviLivePlugin extends Plugin {
     sender=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"evi-poll");t.setDaemon(true);return t;});
     sender.scheduleWithFixedDelay(()->pollSuggestion(generation),0,2,TimeUnit.SECONDS);
   }
-  /** The sidebar as startUp() first draws it, from the stored settings: the colour scheme, the risk level together
-   *  with "Max share of cash per trade" (so High with "No limit" is named from the first frame), and the action row
+  /** The sidebar as startUp() first draws it, from the stored settings: the colour scheme, and the action row
    *  dimmed until there is a pick. Swing EDT. Package-private so a test can draw it without a client. */
   /** The break-even prices of this account's live sells as the engine last sent them (item id -> price); null from a bridge. */
   private volatile Map<String,Long> lastSellBreakEven;
@@ -577,9 +566,8 @@ public class EviLivePlugin extends Plugin {
     };
   }
   EviLivePanel buildPanel() {
-    var p = new EviLivePanel(this::skipSuggestion,this::flagPersonalUse,this::flagNotHeld,this::blockSuggestion,this::resetProfit,this::clearSkips,this::acceptSuggestion,this::chooseRisk);
+    var p = new EviLivePanel(this::skipSuggestion,this::flagPersonalUse,this::flagNotHeld,this::blockSuggestion,this::resetProfit,this::clearSkips,this::acceptSuggestion);
     p.applyTheme(config.panelTheme());
-    p.riskLevel(config.riskLevelV2(),config.maxTradeShare());
     p.actions(false,false,false,false,false);
     p.onHoldingLine(this::holdingLinePersonalUse,this::holdingLineGone);
     p.onPromote(this::promoteSuggestion);
@@ -621,7 +609,7 @@ public class EviLivePlugin extends Plugin {
     final SuggestionRecords records=suggestionRecords;
     j.exportTradeLog(name,System.currentTimeMillis(),(state,offers)->SuggestionOutcomes.offerLinks(records,state,offers)).whenComplete((saved,err)->SwingUtilities.invokeLater(()->{
       if(err!=null || saved==null){
-        log.warn("EVI: the trade log was not saved",err);
+        log.warn(text("trade-log"),err);
         ShareInvite.failed(p,err!=null?err:new IllegalStateException("nothing was saved"));
         return;
       }
@@ -703,7 +691,7 @@ public class EviLivePlugin extends Plugin {
         var t = new ActivityLog(dir,System::currentTimeMillis,m->log.info(m));
         activityLog=t;tel.start(t);
         if(suggestionCache!=null)suggestionCache.onAssist(tel::assist);
-      } catch(RuntimeException ex){log.warn("EVI activity log: not started (EVI itself is unaffected)",ex);}
+      } catch(RuntimeException ex){log.warn(text("activity-log"),ex);}
       inProcess=engine;
       answers=new InProcessTransport(engine,System::currentTimeMillis);
     } catch(Exception ex){log.warn("EVI engine: not started",ex);}
@@ -779,7 +767,7 @@ public class EviLivePlugin extends Plugin {
     Thread t=new Thread(()->{
       try {
         if(!executor.awaitTermination(waitMs,TimeUnit.MILLISECONDS))
-          warn.accept("EVI Live: the suggestion poll was still busy "+waitMs/1000+" s after shutdown; it finishes on its own (a daemon thread, never interrupted)");
+          warn.accept(text("suggestion-poll", waitMs/1000));
       } catch(InterruptedException ignored) {
         // nothing in EVI interrupts this thread; if anything else does, it simply stops waiting
       }
@@ -879,9 +867,6 @@ public class EviLivePlugin extends Plugin {
       tel.shown(s,extras,j,activityMarket(s.itemId),cashStack,-1);
     } catch(RuntimeException ex){ /* activity log never costs a poll */ }
   }
-  // The margin-above-noise check was never given to the built-in engine, so the stored switch is ignored outright:
-  // never sent, and never named as the reason for an empty answer.
-  private boolean cushionOn(){return false;}
   // Tracks heldForResale from a single slot's old -> new transition. Two independent things can
   // happen here, and either, both, or neither may apply on a given tick:
   //  1. A buy-side offer (BUYING/BOUGHT/CANCELLED_BUY) that had at least one unit filled just
@@ -1036,8 +1021,7 @@ public class EviLivePlugin extends Plugin {
     Integer held=inventoryQuantities.get(s.itemId);
     int actualHeld=held==null?0:held;
     if(actualHeld>0 && actualHeld<s.quantity) {
-      s.reasoning=(s.reasoning==null?"":s.reasoning+" ")+
-        "(Reduced from "+s.quantity+" to the "+actualHeld+" actually still in your inventory -- EVI's recorded quantity for this was stale.)";
+      s.reasoning=text("reduced-from", (s.reasoning==null?"":s.reasoning+" "), s.quantity, actualHeld);
       s.quantity=actualHeld;
     }
   }
@@ -1091,7 +1075,6 @@ public class EviLivePlugin extends Plugin {
 
   // Colour scheme changes take effect at once: the panel repaints itself rather than waiting for a
   // client restart, which for a purely cosmetic setting would read as the setting not working.
-  // The risk level likewise: chosen in the settings panel, the sidebar's buttons follow at once.
   /** Whether the chosen source lets EVI search the whole market: every choice but Your history only. */
   boolean sourceIncludesMarket() {
     SuggestionSource s=config==null?null:config.suggestionSource();
@@ -1101,7 +1084,7 @@ public class EviLivePlugin extends Plugin {
   // who had switched it OFF is moved to Your history only, ONCE -- whatever Suggest from said, because with the toggle off
   // no choice searched the market -- and the hidden toggle is then put back to its default, so it can never steer
   // anything again and this never runs twice. Settings are per RuneLite profile, so this runs at startUp and on every
-  // profile switch. Writes through the same path as the risk buttons (configWriter in tests, ConfigManager otherwise).
+  // profile switch. Writes through configWriter in tests, ConfigManager otherwise.
   void migrateMarketToggle() {
     if(config==null||config.includeMarketWide())return;
     BiConsumer<String,String> write=configWriter;
@@ -1116,24 +1099,8 @@ public class EviLivePlugin extends Plugin {
   @Subscribe public void onConfigChanged(ConfigChanged e) {
     if(!CONFIG_GROUP.equals(e.getGroup()))return;
     if("panelTheme".equals(e.getKey())){if(panel!=null)panel.applyTheme(config.panelTheme());}
-    else if(RISK_KEY.equals(e.getKey())||SHARE_KEY.equals(e.getKey())){if(panel!=null)panel.riskLevel(config.riskLevelV2(),config.maxTradeShare());}
     else if("importHistoryFile".equals(e.getKey())){HistoryImportFlow hf=historyFlow;if(hf!=null)hf.settingChanged();}
     else if(ShareInvite.CONFIG_KEY.equals(e.getKey())){if(panel!=null)panel.shareInvite(shareInviteShown());}
-  }
-  /** One of the sidebar's three risk buttons was pressed (Swing EDT).
-   *
-   *  Writes the SAME config key the settings panel's "Risk level" uses, through ConfigManager, so the
-   *  two places can never disagree and the choice is stored exactly as if it had been made in the
-   *  settings. The next poll reads it -- and one is asked for straight away, like Skip, so the press
-   *  is seen to take. Nothing about the level itself lives in the plugin: it is sent as risk= and the
-   *  bridge decides what it means. */
-  void chooseRisk(RiskLevel level) {
-    if(level==null)return;
-    BiConsumer<String,String> write=configWriter;
-    if(write!=null)write.accept(RISK_KEY,level.name());
-    else if(configManager!=null)configManager.setConfiguration(CONFIG_GROUP,RISK_KEY,level.name());
-    if(panel!=null)panel.riskLevel(level,config==null?null:config.maxTradeShare());
-    pollNow();
   }
 
   @Subscribe public void onGameStateChanged(GameStateChanged e) {
@@ -1271,7 +1238,7 @@ public class EviLivePlugin extends Plugin {
     String at=DateTimeFormatter.ofPattern("HH:mm:ss",Locale.US)
       .format(Instant.ofEpochMilli(latestFetchedAtMs).atZone(ZoneId.systemDefault()));
     if(InProcessEngine.pricesStale(latestFetchedAtMs,now))return "OSRS Wiki prices last arrived at "+at+".";
-    return "Connected to OSRS Wiki prices. Last update: "+at;
+    return text("connected-osrs", at);
   }
   private void pollSuggestion(long generation) {
     if(!running || generation!=lifecycle)return;
@@ -1333,7 +1300,7 @@ public class EviLivePlugin extends Plugin {
         ?collectFirstMessage(collectableSlots)
         :r!=null&&r.slots!=null&&r.slots.buysHeldForExits
         ?sellReserveMessage(r.slots.sellSlotsOwed)
-        :noSuggestionMessage(sourceIncludesMarket(),cushionOn(),freeSlots,collectableSlots,config.suggestionSource())
+        :noSuggestionMessage(sourceIncludesMarket(),freeSlots,collectableSlots,config.suggestionSource())
           +reachableMessage(r==null?null:r.reachable,setAsideCount());
       if(s==null)updatePanelEmpty(emptyState(used==null||used.buysReady,used!=null&&used.pricesStale,used==null?null:used.backfillLine,
         r!=null&&r.slots!=null&&r.slots.buysHeldForExits&&!collectFirst(r.slots),freeSlots,collectableSlots,diagnosis));
@@ -1354,12 +1321,12 @@ public class EviLivePlugin extends Plugin {
       // Error, which a plain "catch(Exception)" does NOT catch -- gets silently cancelled forever
       // by the executor, with nothing printed anywhere. (This is exactly how a package-private
       // RiskLevel enum being inaccessible to RuneLite's config proxy took suggestions down
-      // completely -- see RiskLevel.java and the project notes of 15 Sept 2026.) Logging the full trace
+      // completely -- see the project notes of 15 Sept 2026.) Logging the full trace
       // and showing a short message keeps any future unanticipated failure visible and recoverable
       // instead of silently killing suggestions forever.
       log.warn("EVI Live: suggestion check failed",ex);
       forgetSuggestion();
-      updatePanelEmpty(new EviLivePanel.State(STATE_COULD_NOT_CHECK,true,"Suggestion check failed ("+ex.getClass().getSimpleName()+"). See client.log for details."));
+      updatePanelEmpty(new EviLivePanel.State(STATE_COULD_NOT_CHECK,true,text("suggestion-check", ex.getClass().getSimpleName())));
     }
   }
   // Called only from the sidebar's "Skip this suggestion" button (Swing EDT). Excludes the
@@ -1456,7 +1423,7 @@ public class EviLivePlugin extends Plugin {
     // the press must still apply to the item it was pressed on.
     if(!skipMemory.skip(s.itemId))skippedItemIds.add(s.itemId);
     suggestionCache.set(null);
-    updatePanelSuggestion(null,"Skipped for 4 hours. Checking for the next suggestion...");
+    updatePanelSuggestion(null,text("skipped-4"));
     pollNow();
   }
   // Called only from the sidebar's "Reset" button beside the profit line (Swing EDT). Starts the count
@@ -1484,8 +1451,8 @@ public class EviLivePlugin extends Plugin {
     String p=currentProfile();
     boolean saved=p!=null && blockedItems.block(p,itemId);
     updatePanelSuggestion(null,saved
-      ?"Blocked "+name+" on this character. EVI won't suggest buying it again; undo it under Blocked items. Checking for the next suggestion..."
-      :"Set "+name+" aside for this session only: EVI could not save the block. Checking for the next suggestion...");
+      ?text("blocked-character", name)
+      :text("set-aside", name));
     if(saved)refreshBlockedSection();
     pollNow();
   }
@@ -1608,7 +1575,7 @@ public class EviLivePlugin extends Plugin {
       ?text("set-aside-for")
       :buyId==null
       ?text("marked-as-yours")
-      :"Marked as personal use. Checking for the next suggestion...");
+      :text("marked-as"));
     if(running && sender!=null)sender.execute(()->{
       if(canSave){
         if(buyId==null)j.markPersonalUseItem(acct,itemId,engine==null?null:engine.keptFor(acct,itemId,System.currentTimeMillis()));
@@ -1646,7 +1613,7 @@ public class EviLivePlugin extends Plugin {
     PluginJournal j=journal;final String acct=account;
     updatePanelSuggestion(null,j==null
       ?text("set-aside-for")
-      :"Marked as no longer held. Checking for the next suggestion...");
+      :text("marked-as-no"));
     if(running && sender!=null)sender.execute(()->{
       if(j!=null)j.closePosition(acct,buyId);
       pollSuggestion(lifecycle);
@@ -1656,29 +1623,19 @@ public class EviLivePlugin extends Plugin {
   // content) and sent as the GET /api/suggestion query string. Each part is left off entirely
   // when it's at its default/empty, so an untouched config with nothing active or skipped sends
   // an empty query, unchanged from before any of these existed.
+  private static void arg(StringBuilder q,String name,Object value) {
+    if(q.length()>0)q.append('&');
+    q.append(name).append('=').append(value);
+  }
   private String suggestionQuery() {
     var q = new StringBuilder();
     MinProfitTier minProfit=config.minProfitThreshold();
     if(minProfit!=null && minProfit.gp()>0)q.append("minProfit=").append(minProfit.gp());
-    // Opt-in pre-buy safety check (EviLiveConfig.marginSafetyCushion(), off by default): tells the
-    // bridge to skip -- and rank the next-best candidate instead of -- any "buy" suggestion whose
-    // predicted margin doesn't clear that specific item's own recent price volatility. See
-    // marginClearsCushion in bridge/suggestions.mjs for exactly what this does and doesn't check.
-    // Left off entirely when disabled, same treatment as every other setting here.
-    if(cushionOn()){if(q.length()>0)q.append('&');q.append("cushion=1");}
     String blocklist=sanitizeBlocklist(config.itemBlocklist());
-    if(!blocklist.isEmpty()){if(q.length()>0)q.append('&');q.append("blocklist=").append(blocklist);}
-    // riskLevelV2, NEVER the retired riskLevel: a High stored under the old key (which only ever tuned
-    // the history tier) must not leak into the new meaning. Everyone starts at Low on the new key.
-    // While the levels are hidden (RiskLevel.SHOWN false, 7 Oct 2026) nothing is read here at all: a Medium or High
-    // stored while the buttons were visible must not keep steering suggestions from a setting nobody can see.
-    RiskLevel risk=riskLevelsShown?config.riskLevelV2():RiskLevel.LOW;
-    // Left off only for LOW, which is now the bridge's own default -- so Medium is sent explicitly,
-    // and choosing it still means Medium rather than silently falling back to the new default.
-    if(risk!=null && risk!=RiskLevel.LOW){if(q.length()>0)q.append('&');q.append("risk=").append(risk.param());}
+    if(!blocklist.isEmpty())arg(q,"blocklist",blocklist);
     // From "Suggest from" only (10 Nov 2026): every choice but Your history only lets EVI search the market. The hidden
     // includeMarketWide toggle is NOT read here (see migrateMarketToggle), nor the older includeMarketSuggestions.
-    if(sourceIncludesMarket()){if(q.length()>0)q.append('&');q.append("includeMarket=1");}
+    if(sourceIncludesMarket())arg(q,"includeMarket",1);
     // How much of the cash stack one market-wide suggestion may commit (see MaxTradeShare for the
     // backtest that produced the default). OFF is left off the query entirely, like every other
     // setting here, so it behaves exactly as before this existed.
@@ -1687,58 +1644,54 @@ public class EviLivePlugin extends Plugin {
     // deliberately NOT read here, so nobody stays on it by accident. The bridge still accepts
     // profile=starter from older plugins; this one simply never asks for it.
     MaxTradeShare share=config.maxTradeShare();
-    if(share!=null && share.percent()>0){if(q.length()>0)q.append('&');q.append("stackShare=").append(share.percent());}
+    if(share!=null && share.percent()>0)arg(q,"stackShare",share.percent());
     // Gear, bulk or all items (see SuggestionFocus); All items, the default since 4.0.0, sends nothing: the engine takes any item.
     SuggestionFocus focus=config.suggestionFocus();
-    if(focus!=null && focus.param()!=null){if(q.length()>0)q.append('&');q.append("focus=").append(focus.param());}
+    if(focus!=null && focus.param()!=null)arg(q,"focus",focus.param());
     SuggestionSource source=config.suggestionSource();
-    if(source!=null && source.param()!=null){if(q.length()>0)q.append('&');q.append("source=").append(source.param());}
+    if(source!=null && source.param()!=null)arg(q,"source",source.param());
     // Only sent when it is above one, so a default install's request is byte-identical to before and
     // an older bridge (which ignores the parameter anyway) is never sent something it has no answer
     // for. The bridge caps it at 3 regardless of what arrives.
     // Only sent when it is not the default, so a default install's request is byte-identical.
     PositionSizing sizing=config.positionSizing();
-    if(sizing!=null && sizing.param()!=null){if(q.length()>0)q.append('&');q.append("sizing=").append(sizing.param());}
+    if(sizing!=null && sizing.param()!=null)arg(q,"sizing",sizing.param());
     MaxPositions positions=config.maxPositions();
-    if(positions!=null && positions.count()>1){if(q.length()>0)q.append('&');q.append("maxSuggestions=").append(positions.count());}
+    if(positions!=null && positions.count()>1)arg(q,"maxSuggestions",positions.count());
     // Trade pace replaced the old minute-labelled durations on 26 Sept: measured over 60 days,
     // nothing under two hours ever completed a round trip inside its own window. The old setting is
     // hidden and no longer read.
     TradePace pace=config.tradePace();
-    if(pace!=null && pace.minutes()>0){if(q.length()>0)q.append('&');q.append("duration=").append(pace.minutes());}
-    // The Exit-risk check before a "buy" suggestion (see ForecastHorizon/ForecastPolicy; keyName exitRiskCheck since 4.0.0).
+    if(pace!=null && pace.minutes()>0)arg(q,"duration",pace.minutes());
+    // The Exit-risk check before a "buy" suggestion (see ForecastHorizon; keyName exitRiskCheck since 4.0.0). It only ever warns.
     // Both left off entirely when it is OFF (the default), so an untouched config costs no extra archive read and changes
     // nothing -- same treatment as every setting above.
     ForecastHorizon horizon=config.exitRiskCheck();
-    if(horizon!=null && horizon.param()!=null) {
-      if(q.length()>0)q.append('&');q.append("forecast=").append(horizon.param());
-      ForecastPolicy policy=config.forecastPolicy();
-      if(policy!=null){q.append("&onForecast=").append(policy.param());}
-    }
+    if(horizon!=null && horizon.param()!=null){arg(q,"forecast",horizon.param());arg(q,"onForecast","warn");}
     // The same account identifier already sent with every ingest packet (see Packet.account),
     // included here too once known (null only before the first login this process has seen) so the
     // bridge can scope its own cross-restart open-position fallback to this account specifically --
     // never mistakenly reminding you to sell stock that's actually held on a different account this
     // same bridge happens to track. See pickPersistentOpenPosition in bridge/suggestions.mjs.
-    if(account!=null){if(q.length()>0)q.append('&');q.append("account=").append(account);}
+    if(account!=null)arg(q,"account",account);
     // Session-only, not a config setting: the player's actual current cash stack, so the bridge
     // never suggests a trade bigger than what's actually affordable right now. Left off entirely
     // when not yet known (cashStack==-1, e.g. the very first ticks after login), same treatment
     // as every other session-only signal here.
-    if(cashStack>=0){if(q.length()>0)q.append('&');q.append("cash=").append(cashStack);}
+    if(cashStack>=0)arg(q,"cash",cashStack);
     // Session-only, not a config setting: which kind of world this is (see membersWorld), so the
     // bridge never suggests a members-only item on a free-to-play world, where it can't be traded.
     // Left off entirely until known, exactly like cash= above.
     Boolean members=membersWorld;
-    if(members!=null){if(q.length()>0)q.append('&');q.append("members=").append(members?1:0);}
+    if(members!=null)arg(q,"members",members?1:0);
     // Session-only, not a config setting: how much room is left in the Grand Exchange (see the
     // freeSlots/collectableSlots fields). With every one of the 8 slots occupied and nothing waiting
     // to be collected, there is nowhere to put a new offer, so the bridge stops ranking new
     // candidates and says so instead of suggesting a trade that cannot be placed. Left off entirely
     // until known, exactly like cash= and members= above.
     int free=freeSlots,collectable=collectableSlots;
-    if(free>=0){if(q.length()>0)q.append('&');q.append("freeSlots=").append(free);}
-    if(collectable>=0){if(q.length()>0)q.append('&');q.append("collectable=").append(collectable);}
+    if(free>=0)arg(q,"freeSlots",free);
+    if(collectable>=0)arg(q,"collectable",collectable);
     // Which of the positions the bridge thinks are held are genuinely in the inventory right now (see
     // bridgePositionItems). Sent only once the inventory has actually loaded -- before that, nothing
     // is confirmed, and the bridge reserves nothing for an unconfirmed position. Sorted, like every
@@ -1821,7 +1774,7 @@ public class EviLivePlugin extends Plugin {
     // Session-only, not a config setting: the item currently selected in an open GE offer (see
     // openOfferItemId's own field doc), so the bridge can return a plain live-market price for it
     // via the response's separate openItemPrice field, regardless of flip history or ranking.
-    if(openOfferItemId>0){if(q.length()>0)q.append('&');q.append("openItemId=").append(openOfferItemId);}
+    if(openOfferItemId>0)arg(q,"openItemId",openOfferItemId);
     // Only when EviLiveConfig.suggestIdleInventory() is turned on AND there's something to send --
     // the current inventory snapshot (inventoryQuantities, see its own field doc), so the bridge's
     // last-resort fallback (computeInventorySuggestion in suggestions.mjs) can look for anything
@@ -1866,7 +1819,6 @@ public class EviLivePlugin extends Plugin {
   // "No eligible reviewed flip is currently profitable." -- wrong with market-wide suggestions on
   // (those were checked too), and silent about the margin-safety check, which in practice was the
   // thing skipping every candidate. Pure, so it's tested directly.
-  static String noSuggestionMessage(boolean includeMarket, boolean cushion) { return noSuggestionMessage(includeMarket,cushion,-1,-1); }
   // Stock sitting in the inventory with no sell placed has no slot to sell from. While the free
   // slots are only enough for those exits, EVI holds new buys back rather than filling the Grand
   // Exchange with purchases and leaving that stock stranded -- which is how capital gets stuck.
@@ -1878,23 +1830,17 @@ public class EviLivePlugin extends Plugin {
   static boolean collectFirst(SlotState s) { return s!=null&&s.buysHeldForExits&&s.sellSlotsOwed!=null&&s.sellSlotsOwed==0; }
   /** What to say then. No slot total is named: free-to-play has three. Pure. */
   static String collectFirstMessage(int collectable) {
-    return "Every Grand Exchange slot is in use, but "
-      +(collectable>1?collectable+" finished offers are waiting to be collected. Collect one":"a finished offer is waiting to be collected. Collect it")
-      +" and EVI will suggest again.";
+    return text("every-grand", (collectable>1?text("finished-offers", collectable):text("finished-offer")));
   }
   static String sellReserveMessage(Integer owed) {
-    String count=owed==null?"the items you're holding with no sell placed yet"
+    String count=owed==null?text("items-youre")
       :owed+" item"+(owed==1?"":"s")+" you're holding with no sell placed yet";
-    return "Holding off on a new buy: your remaining Grand Exchange slots are being kept for selling "
-      +count+". Place those sells and suggestions resume.";
+    return text("holding-off", count);
   }
   // As above, plus what the Grand Exchange itself allows right now (see the freeSlots/collectableSlots
   // fields). With all 8 slots occupied and nothing collectable, the bridge deliberately doesn't rank
   // anything, so saying "nothing passes your settings" would be plainly wrong -- the settings were
   // never consulted. Negative counts mean "not known yet" and change nothing.
-  static String noSuggestionMessage(boolean includeMarket, boolean cushion, int freeSlots, int collectableSlots) {
-    return noSuggestionMessage(includeMarket,cushion,freeSlots,collectableSlots,null);
-  }
   // THREE tiers can be switched off, and this must not claim it checked one that was. The slot
   // case below already encoded exactly that principle -- "the settings were never consulted" --
   // and the SOURCE case was missed, which cost a real diagnosis on 4 Oct 2026: with Suggest from
@@ -1906,7 +1852,7 @@ public class EviLivePlugin extends Plugin {
   //
   // A null source means the default (history first), which consults both, so nothing changes for
   // anyone who never touched the setting.
-  static String noSuggestionMessage(boolean includeMarket, boolean cushion, int freeSlots, int collectableSlots, SuggestionSource source) {
+  static String noSuggestionMessage(boolean includeMarket, int freeSlots, int collectableSlots, SuggestionSource source) {
     // A COUNT, not the hard-coded eight: free-to-play has three slots, so naming eight there states
     // a number the player can see is wrong. Negative means "not known yet" and changes nothing.
     if(freeSlots==0 && collectableSlots==0)
@@ -1918,8 +1864,6 @@ public class EviLivePlugin extends Plugin {
     // sentence pointed at the settings rather than at the switch. Plain words throughout: the old
     // "reviewed flip" meant nothing to a new player, and with market-wide on by default the
     // both-tiers sentence is the one a new player now meets most.
-    // Nothing was searched, so the margin check never ran either: no cushion clause here, the same
-    // rule as the full-GE case above.
     // 10 Nov 2026: the market is off only through "Suggest from: Your history only" (the separate toggle is folded in), so
     // the old "Market only with the toggle off" case can no longer happen from the plugin; a direct caller passing that
     // contradiction still gets the history-only sentence, which names the one setting that would change it.
@@ -1933,18 +1877,22 @@ public class EviLivePlugin extends Plugin {
       base=text("no-market-wide");
     else
       base=text("nothing-passes-your");
-    return cushion
-      ?base+" \"Require margin above price noise\" is on, and it currently skips most candidates -- turn it off to see them."
-      :base;
+    return base;
   }
   // What to add when a minimum profit is the reason there is nothing to show. A new player with a
   // small cash stack who sets a target out of its reach otherwise sees the same blank panel as
   // someone whose market genuinely has nothing, and has no way to learn that one step lower would
   // have given them trades all along. Pure, so it is tested directly; null or a missing figure adds
   // nothing at all rather than a vague hint.
+  /** The best trade below the player's minimum, named with its profit (and its steady profit, when that is lower). */
+  private static String worth(Reachable r) {
+    String item=r.name==null||r.name.isEmpty()?"the best trade EVI can see":r.name;
+    return r.steadyProfit!=null&&r.steadyProfit>0&&r.steadyProfit<r.profit
+      ?String.format(Locale.US,text("about-gp"),item,r.steadyProfit,r.profit)
+      :String.format(Locale.US,"%s, at about %,d gp",item,r.profit);
+  }
   static String reachableMessage(Reachable r) {
     if(r==null||r.profit==null||r.profit<=0)return "";
-    String item=r.name==null||r.name.isEmpty()?"the best trade EVI can see":r.name;
     // Name the setting to pick, when the bridge worked one out. Before 28 Sept 2026 this figure came
     // from one ranking pass with the floor removed, which answered a different question and could
     // understate the ceiling several-fold; the bridge now probes the same rungs this dropdown offers,
@@ -1954,14 +1902,10 @@ public class EviLivePlugin extends Plugin {
     // 10 Nov 2026 (approved): a market pick's minimum is judged on the more cautious of its live and its steady total, so
     // the headline alone could sit ABOVE the player's minimum ("Dragon javelin, at about 126,256 gp" under 100k, ~92k on
     // its usual prices). When the engine sends that lower steady total, both are said; absent, the sentences are unchanged.
-    String worth=r.steadyProfit!=null&&r.steadyProfit>0&&r.steadyProfit<r.profit
-      ?String.format(Locale.US,"%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
-      :String.format(Locale.US,"%s, at about %,d gp",item,r.profit);
+    String worth=worth(r);
     if(r.atMinimum!=null&&r.atMinimum>1)
-      return String.format(Locale.US," Your minimum profit is what is filtering everything out: set it to %,d gp"
-        +" and the best this cash stack can do right now is %s.",r.atMinimum,worth);
-    return String.format(" Your minimum profit is what is filtering everything out: the best this cash stack"
-      +" can do right now is %s. Lower the minimum to see trades like it.",worth);
+      return String.format(Locale.US,text("your-minimum"),r.atMinimum,worth);
+    return String.format(text("your-minimum-profit"),worth);
   }
   // 11 Nov 2026 (the maintainer): with items SKIPPED (this session's Skips plus the four-hour SkipMemory), the sentence above
   // was false -- 7 skipped, the market still held several 100k+ trades, and the card said "Your minimum profit is what is
@@ -1970,18 +1914,12 @@ public class EviLivePlugin extends Plugin {
   // filter. No skips: exactly the old sentence.
   static String reachableMessage(Reachable r, int setAside) {
     if(setAside<=0)return reachableMessage(r);
-    String left=(setAside==1?" 1 item you skipped is":String.format(Locale.US," %,d items you skipped are",setAside))
-      +" left out (\"Show skipped items again\" brings them back).";
+    String left=text("left-out", (setAside==1?" 1 item you skipped is":String.format(Locale.US," %,d items you skipped are",setAside)));
     if(r==null||r.profit==null||r.profit<=0)return left;
-    String item=r.name==null||r.name.isEmpty()?"the best trade EVI can see":r.name;
-    String worth=r.steadyProfit!=null&&r.steadyProfit>0&&r.steadyProfit<r.profit
-      ?String.format(Locale.US,"%s, about %,d gp on its usual prices (%,d gp at today's)",item,r.steadyProfit,r.profit)
-      :String.format(Locale.US,"%s, at about %,d gp",item,r.profit);
+    String worth=worth(r);
     if(r.atMinimum!=null&&r.atMinimum>1)
-      return left+String.format(Locale.US," Of the rest, the best this cash stack can do right now is %s: set your minimum to %,d gp"
-        +" to see it.",worth,r.atMinimum);
-    return left+String.format(" Of the rest, the best this cash stack can do right now is %s. Lower the minimum to see"
-      +" trades like it.",worth);
+      return left+String.format(Locale.US,text("rest-best"),worth,r.atMinimum);
+    return left+String.format(text("rest-best-cash"),worth);
   }
   // ---- Board D (12 Nov 2026, the maintainer's choice): WHICH kind of "no suggestion" this is, as a short label over the sentence.
   // The sentences themselves are the ones above, unchanged; the label only names the case, so a full Grand Exchange, a
@@ -2078,12 +2016,12 @@ public class EviLivePlugin extends Plugin {
     // A sell that would lose GP right now is still shown -- it's the player's call -- but flagged
     // up front with its break-even price and the card turns orange, so it can't read like a normal flip.
     String warning=s.sellsAtLoss()
-      ?String.format(Locale.US,"LOSS if sold now: about %,d gp.%s ",s.lossIfSoldNow,s.breakEvenPrice==null?"":String.format(Locale.US," Break-even: %,d gp.",s.breakEvenPrice))
+      ?String.format(Locale.US,text("loss-if"),s.lossIfSoldNow,s.breakEvenPrice==null?"":String.format(Locale.US," Break-even: %,d gp.",s.breakEvenPrice))
       :"";
     // The same sentence as before, kept as the fallback the panel shows whenever the bridge sends no
     // verdict -- an older bridge, or a pick nothing was measured about. Where there IS one, the panel
     // draws the card instead and this prose never appears.
-    panel.suggestion(s,warning+String.format(Locale.US,"%s x%,d — buy %,d gp / sell %,d gp%s",s.name,s.quantity,s.buyPrice,s.sellPrice,s.reasoning==null||s.reasoning.isEmpty()?"":" — "+s.reasoning));
+    panel.suggestion(s,warning+String.format(Locale.US,text("x-buy"),s.name,s.quantity,s.buyPrice,s.sellPrice,s.reasoning==null||s.reasoning.isEmpty()?"":" — "+s.reasoning));
     panel.suggestionWarning(s.sellsAtLoss());
   }
   // How far an active offer's own set price may drift from today's market (buyPrice for a buy
@@ -2108,13 +2046,13 @@ public class EviLivePlugin extends Plugin {
         // Shortened 1 Oct 2026. The card above already carries the item name and both prices in its
         // figures row ("4,000,000 yours . 4,200,000 market"), so the sentence only has to say what
         // the numbers MEAN and what to do.
-        return String.format("%.0f%% under the market, so it may sit unfilled. Relisting nearer the market price is the usual fix.",drift*100);
+        return String.format(text("under-market"),drift*100);
     } else {
       long ref=price.sellPrice;
       if(ref<=0)return null;
       double drift=(o.price-ref)/(double)ref; // positive: offer priced above today's market
       if(drift>OFFER_DRIFT_THRESHOLD)
-        return String.format("%.0f%% over the market, so it may sit unfilled. Relist nearer the market, or take the current price.",drift*100);
+        return String.format(text("over-market"),drift*100);
     }
     return null;
   }
@@ -2232,8 +2170,8 @@ public class EviLivePlugin extends Plugin {
     boolean buys=false,sells=false;
     for(ActiveOffer o:offers)if(o.itemId==a.itemId){if(o.buying)buys=true;else sells=true;}
     boolean buying;
-    if(a.offerPrice!=null || SELL_NOTE.equals(a.label))buying=false;
-    else if(BUY_NOTES.contains(a.label))buying=true;
+    if(a.offerPrice!=null || a.belowBreakEven || SELL_NOTE.equals(a.label))buying=false;
+    else if(a.label!=null && BUY_NOTES.contains(a.label))buying=true; // the engine's older notes have no label
     else if(buys!=sells)buying=buys;
     else return null;
     ActiveOffer found=null;

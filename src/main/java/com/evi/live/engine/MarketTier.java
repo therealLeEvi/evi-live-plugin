@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -219,25 +220,19 @@ public final class MarketTier {
     // 300,000 was told as 3,600,000 per 4 hours on Slow); the total is named beside it only past one window.
     long windows = c.limitKnown ? Js.round(c.fullSize / (double) item.limit()) : 1;
     notes.add(c.limitKnown
-      ? "sized to this item's own GE buy limit of " + Js.groupedUs(item.limit()) + " per 4 hours"
-        + (windows > 1 ? ", counted over the " + windows + " four-hour windows your trade spans (" + Js.groupedUs(c.fullSize) + " in all)" : "")
-      : "capped at " + Js.groupedUs(c.fullSize) + " because this item's GE buy limit is unknown");
-    if (s.cashLimited) notes.add("capped to what your current cash stack can afford");
-    if (s.durationLimited) notes.add("capped to fit an estimated ~" + text(target) + "-minute trade");
-    if (s.limitLimited) notes.add("capped to what EVI has seen left of this item's GE buy limit, which is all that can fill before the limit resets in 4 hours -- a bigger offer would sit part-filled until then");
-    if (s.stackLimited) notes.add("capped so this one trade commits at most " + text(jsRound(o.maxStackShare * 100)) + "% of your cash stack");
+      ? text("sized-item", Js.groupedUs(item.limit()), (windows > 1 ? text("counted-over", windows, Js.groupedUs(c.fullSize)) : ""))
+      : text("capped-because", Js.groupedUs(c.fullSize)));
+    if (s.cashLimited) notes.add(text("capped-what"));
+    if (s.durationLimited) notes.add(text("capped-fit", digits(target)));
+    if (s.limitLimited) notes.add(text("capped-what-has"));
+    if (s.stackLimited) notes.add(text("capped-one", digits(jsRound(o.maxStackShare * 100))));
     // Worded from whichever cap actually bound (the maintainer, 7 Oct 2026): under "Bigger positions" the WINDOW share
     // replaces the per-hour one, so it is the one named.
     if (s.shareLimited) notes.add(windowShareOn(o.volumeWindowShare)
-      ? "capped to " + text(jsRound(o.volumeWindowShare * 100))
-        + "% of what this item trades over your whole trade window, so the order isn't larger than the market absorbs"
-      : "capped to " + text(jsRound(volumeShare * 100))
-        + "% of what this item trades in a typical hour, so the order isn't larger than the market absorbs"
-        + (volumeShare > Sizing.DEFAULT_MAX_VOLUME_SHARE ? " over your " + windowWords(target) + " trade window" : ""));
+      ? text("capped-what-item", digits(jsRound(o.volumeWindowShare * 100)))
+      : text("capped-what-item-trades", digits(jsRound(volumeShare * 100)), (volumeShare > Sizing.DEFAULT_MAX_VOLUME_SHARE ? text("over-your", windowWords(target)) : "")));
     Pick out = new Pick(item.id, item.name, "buy", s.quantity, c.p.low, c.p.high, "market");
-    out.reasoning = "Market-wide pick -- you have no flip history for this item yet. Current margin after tax is ~" + gp(c.predictedProfit)
-      + " gp at quantity " + s.quantity + (notes.isEmpty() ? "" : " (" + String.join("; ", notes) + ")") + " (buy near " + Js.groupedUs(c.p.low)
-      + " gp, sell near " + Js.groupedUs(c.p.high) + " gp). Verify liquidity and news yourself before committing capital; this ranking has no track record behind it.";
+    out.reasoning = text("market-wide-pick", gp(c.predictedProfit), s.quantity, (notes.isEmpty() ? "" : " (" + String.join("; ", notes) + ")"), Js.groupedUs(c.p.low), Js.groupedUs(c.p.high));
     return out;
   }
 
@@ -248,7 +243,7 @@ public final class MarketTier {
    */
   private static String windowWords(Double target) {
     if (target == null) return "undefined-minute";
-    return target >= 120 ? text(jsRound(target / 60)) + "-hour" : text(target) + "-minute";
+    return target >= 120 ? digits(jsRound(target / 60)) + "-hour" : digits(target) + "-minute";
   }
 
   // ------------------------------------------------------------------------------------------- the request's rankers

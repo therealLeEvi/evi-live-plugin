@@ -117,7 +117,7 @@ final class HistoryImportFlow implements ImportView.Actions {
   /** "EVI read this file but found no finished trades for Name. Left out: ..." */
   static String nothingLine(Review r) {
     String left = r.leftOut(false);
-    return "EVI read this file but found no finished trades for " + r.characterName + "." + (left == null ? "" : " Left out: " + left + ".");
+    return text("read-file", r.characterName, (left == null ? "" : " Left out: " + left + "."));
   }
 
   /** EDT only. Package-private so a test can draw synchronously. */

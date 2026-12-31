@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.market.MarketAggregates;
@@ -36,13 +37,11 @@ public final class Stretch {
   }
 
   /** stretchLine: the card line. */
-  static String line(Reading r) { return r.abovePct + "% above its usual price -- often falls back. Consider waiting."; }
+  static String line(Reading r) { return text("above-usual", r.abovePct); }
 
   /** stretchSentence: a market-wide statement only, never a rate from anyone's own trades, never odds. */
   static String sentence(Reading r) {
-    return "This price is " + r.abovePct + "% above where the item usually traded over the last two weeks (about "
-      + localeUs(r.level) + " gp). Across the market, buys made this far above an item's usual price have lost money "
-      + "more often than buys near it.";
+    return text("price-above", r.abovePct, localeUs(r.level));
   }
 
   /**
@@ -58,13 +57,12 @@ public final class Stretch {
       this.price = price;
       this.quickPrice = quickPrice;
       this.abovePct = abovePct;
-      this.message = "This is its usual price. Right now it trades at " + localeUs(quickPrice) + " gp, " + abovePct
-        + "% higher, and prices that far up often fall back.";
+      this.message = text("usual-price", localeUs(quickPrice), abovePct);
       this.caution = PATIENT_BID_CAUTION;
     }
   }
 
-  static final String PATIENT_BID_CAUTION = "The bid may not fill. Leave it up for up to a day.";
+  static final String PATIENT_BID_CAUTION = text("bid-may");
 
   static Bid bidOf(Reading r, long buyPrice) {
     if (r == null || !(buyPrice > 0)) return null;
@@ -75,14 +73,12 @@ public final class Stretch {
 
   /** patientBidSentence: after the stretch sentence. Market-wide, never odds, never a promise. */
   static String bidSentence(Bid b) {
-    return "A bid at its usual price of " + localeUs(b.price) + " gp is the patient alternative: across the market such "
-      + "bids often did not fill, and the ones that did lost money far less often than buying at the higher price.";
+    return text("bid-usual", localeUs(b.price));
   }
 
   /** patientBidWaiting: for a standing buy offer on a stretched item, instead of "the market moved away from your price". */
   static String bidWaiting(Bid b) {
-    return "The market is " + b.abovePct + "% above this item's usual price of " + localeUs(b.price) + " gp. "
-      + "An offer at or above that price is waiting for it to come back. It may not fill; give it up to a day.";
+    return text("market-above", b.abovePct, localeUs(b.price));
   }
 
   /** server.mjs's enrich, for one pick: on a buy with a reading, attach it and append the sentence. A null basis map is no warning. */

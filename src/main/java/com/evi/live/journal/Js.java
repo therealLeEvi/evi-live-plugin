@@ -1,5 +1,6 @@
 package com.evi.live.journal;
 
+import static com.evi.live.Texts.text;
 import com.google.gson.*;
 import java.math.*;
 import java.text.NumberFormat;
@@ -88,13 +89,13 @@ public final class Js {
    * would silently saturate at Long.MAX_VALUE / MIN_VALUE.
    */
   public static long round(double x) {
-    if (Double.isNaN(x) || x >= TWO_63 || x < -TWO_63) throw new ArithmeticException("GP figure " + numberToString(x) + " is past what a long can hold");
+    if (Double.isNaN(x) || x >= TWO_63 || x < -TWO_63) throw new ArithmeticException(text("gp-figure", numberToString(x)));
     return Math.round(x);
   }
 
   // An integral double as a long, refusing (loudly) anything a long cannot hold.
   private static long exactLong(double d) {
-    if (Double.isNaN(d) || d >= TWO_63 || d < -TWO_63) throw new ArithmeticException("GP figure " + numberToString(d) + " is past what a long can hold");
+    if (Double.isNaN(d) || d >= TWO_63 || d < -TWO_63) throw new ArithmeticException(text("gp-figure", numberToString(d)));
     return (long) d;
   }
 

@@ -28,4 +28,19 @@ public final class Texts {
     if (t == null) throw new IllegalArgumentException("No text named " + key);
     return t;
   }
+
+  /** The text with each {} replaced, in order, by one of {@code args}, written as string concatenation writes it. */
+  public static String text(String key, Object... args) {
+    String t = text(key);
+    var out = new StringBuilder();
+    int from = 0;
+    for (Object a : args) {
+      int at = t.indexOf("{}", from);
+      if (at < 0) throw new IllegalArgumentException("Too many values for " + key);
+      out.append(t, from, at).append(a);
+      from = at + 2;
+    }
+    if (t.indexOf("{}", from) >= 0) throw new IllegalArgumentException("Too few values for " + key);
+    return out.append(t, from, t.length()).toString();
+  }
 }

@@ -93,9 +93,9 @@ public final class EviLiveSidebarLinesTest {
     return null;
   }
 
-  static EviLivePanel panel(java.util.function.Consumer<RiskLevel> chooseRisk) throws Exception {
+  static EviLivePanel panel() throws Exception {
     AtomicReference<EviLivePanel> ref = new AtomicReference<>();
-    SwingUtilities.invokeAndWait(() -> ref.set(new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, chooseRisk)));
+    SwingUtilities.invokeAndWait(() -> ref.set(new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { })));
     ref.get().applyTheme(PanelTheme.RUNELITE); // as startUp() does, so every role carries its colour
     edt();
     return ref.get();
@@ -130,14 +130,13 @@ public final class EviLiveSidebarLinesTest {
     try {
       check(String.format("%,d", 1396000).equals("1.396.000"), "setup: the default locale must group with dots for this test to mean anything");
       totalCost();
-      highWithNoLimit();
       journalLinePanel();
     } finally {
       Locale.setDefault(saved);
     }
     System.out.println("PASS: sidebar lines (" + checks + " checks): every BUY card's total cost (\"Total 1,396,000 gp\", long arithmetic past 2^31,"
       + " en-US grouping under a Dutch locale, on the card, the paragraph and the extra positions; never on a sell; nothing when unknown or past a long);"
-      + " High with \"No limit\" named on the risk line, updated at once from the settings (a real ConfigManager) and the buttons; and the journal's line under the offers");
+      + " and the journal's line under the offers");
   }
 
   // ------------------------------------------------------------------------------------------- 2. total cost
@@ -159,7 +158,7 @@ public final class EviLiveSidebarLinesTest {
       "a product past a long must show nothing, never a wrapped figure: " + EviLivePanel.totalCost(pick("buy", Integer.MAX_VALUE, 5_000_000_000L, 1, false)));
     check(EviLivePanel.totalCost(null) == null, "no suggestion: no total");
 
-    EviLivePanel panel = panel(r -> { });
+    EviLivePanel panel = panel();
     JPanel card = (JPanel) get(panel, "suggestionCard");
     EviTheme.Palette p = EviTheme.palette();
     // The card, with a verdict.
@@ -196,97 +195,12 @@ public final class EviLiveSidebarLinesTest {
     check(labels(also).stream().filter(t -> t != null && t.startsWith("Total")).count() == 1, "only the extra with a known quantity carries a total: " + labels(also));
   }
 
-  // --------------------------------------------------------------------------------- 3. High with No limit
-
-  // The line is part of the hidden Risk level section since 7 Oct 2026 (EviLiveRiskSkipTest.hiddenLevels proves it is
-  // not drawn); these checks keep its dormant wiring whole for when the levels return. No odds, permanently.
-  static final String HIGH_NO_LIMIT = "Adds gear whose price can drop suddenly."
-    + " No trade-size limit (your setting): one High trade can use most of your stack.";
-
-  static void highWithNoLimit() throws Exception {
-    check(HIGH_NO_LIMIT.equals(RiskLevel.HIGH.aim(MaxTradeShare.OFF)), "High + No limit: " + RiskLevel.HIGH.aim(MaxTradeShare.OFF));
-    // Every other combination is the plain aim, word for word.
-    for (RiskLevel level : RiskLevel.values()) {
-      for (MaxTradeShare share : new MaxTradeShare[]{null, MaxTradeShare.OFF, MaxTradeShare.TENTH, MaxTradeShare.QUARTER, MaxTradeShare.THIRD, MaxTradeShare.HALF}) {
-        if (level == RiskLevel.HIGH && share == MaxTradeShare.OFF) continue;
-        check(level.aim().equals(level.aim(share)), level + " with " + share + " must read exactly its plain aim: " + level.aim(share));
-      }
-    }
-    check("No limit".equals(MaxTradeShare.OFF.toString()), "the setting the line names is the one labelled \"No limit\"");
-
-    // The FIRST frame: startUp() draws the sidebar through buildPanel() from the stored settings, so a player who
-    // already chose High and No limit sees the words before touching anything.
-    for (MaxTradeShare share : new MaxTradeShare[]{MaxTradeShare.OFF, MaxTradeShare.QUARTER}) {
-      EviLivePlugin fresh = new EviLivePlugin();
-      set(fresh, "config", new EviLiveConfig() {
-        public RiskLevel riskLevelV2() {
-          return RiskLevel.HIGH;
-        }
-
-        public MaxTradeShare maxTradeShare() {
-          return share;
-        }
-      });
-      AtomicReference<EviLivePanel> built = new AtomicReference<>();
-      SwingUtilities.invokeAndWait(() -> built.set(fresh.buildPanel()));
-      edt();
-      String first = ((JTextArea) get(built.get(), "riskAim")).getText();
-      check((share == MaxTradeShare.OFF ? HIGH_NO_LIMIT : RiskLevel.HIGH.aim()).equals(first),
-        "startUp's first frame at High with " + share + " must read: " + first);
-    }
-
-    // Through the shipping paths: a REAL RuneLite ConfigManager (the settings panel) and the sidebar's buttons.
-    net.runelite.client.eventbus.EventBus bus = new net.runelite.client.eventbus.EventBus();
-    ConfigManager cm = EviLiveRiskSkipTest.realConfigManager(bus);
-    EviLiveConfig real = cm.getConfig(EviLiveConfig.class);
-    EviLivePlugin plugin = new EviLivePlugin();
-    set(plugin, "config", real);
-    set(plugin, "configManager", cm);
-    EviLivePanel panel = panel(plugin::chooseRisk);
-    set(plugin, "panel", panel);
-    bus.register(plugin);
-    JTextArea aim = (JTextArea) get(panel, "riskAim");
-    // As startUp() draws it: the stored level and share (defaults Low / 25%).
-    panel.riskLevel(real.riskLevelV2(), real.maxTradeShare());
-    edt();
-    check(RiskLevel.LOW.aim().equals(aim.getText()), "default Low / 25%: " + aim.getText());
-    // Settings panel: High, then No limit -- the line follows each change at once.
-    cm.setConfiguration("evilive", "riskLevelV2", RiskLevel.HIGH);
-    edt();
-    check(RiskLevel.HIGH.aim().equals(aim.getText()), "High with the default 25% cap names no missing limit: " + aim.getText());
-    cm.setConfiguration("evilive", "maxTradeShare", MaxTradeShare.OFF);
-    edt();
-    check(HIGH_NO_LIMIT.equals(aim.getText()), "High, then \"No limit\" chosen in the settings: the line must name it at once: " + aim.getText());
-    cm.setConfiguration("evilive", "maxTradeShare", MaxTradeShare.HALF);
-    edt();
-    check(RiskLevel.HIGH.aim().equals(aim.getText()), "a cap chosen again (50%) must take the words away at once: " + aim.getText());
-    cm.setConfiguration("evilive", "maxTradeShare", MaxTradeShare.OFF);
-    edt();
-    check(HIGH_NO_LIMIT.equals(aim.getText()), "back to No limit: " + aim.getText());
-    // The sidebar's buttons, with No limit still set.
-    SwingUtilities.invokeAndWait(() -> EviLiveRiskSkipTest.button(panel, "Medium").doClick());
-    edt();
-    check(RiskLevel.MEDIUM.aim().equals(aim.getText()), "Medium pressed: No limit is only named at High: " + aim.getText());
-    SwingUtilities.invokeAndWait(() -> EviLiveRiskSkipTest.button(panel, "High").doClick());
-    edt();
-    check(HIGH_NO_LIMIT.equals(aim.getText()), "High pressed with No limit set: the line must name it: " + aim.getText());
-    // Settings panel again: the level moved away from High.
-    cm.setConfiguration("evilive", "riskLevelV2", RiskLevel.LOW);
-    edt();
-    check(RiskLevel.LOW.aim().equals(aim.getText()), "Low chosen in the settings: " + aim.getText());
-    // The line stays neutral text: no warning colour for a setting the player chose.
-    check(aim.getForeground().equals(EviTheme.palette().text), "the risk line must stay in the plain text colour: " + aim.getForeground());
-    // And the button tooltips stay the bare aims.
-    check(RiskLevel.HIGH.aim().equals(EviLivePanel.plainTip(EviLiveRiskSkipTest.button(panel, "High").getToolTipText())), "the High button's tooltip is its plain aim");
-    check(!EviLiveRiskSkipTest.nowhere.exists(), "the test ConfigManager must never write a file");
-  }
-
   // ------------------------------------------------------------------------------------------ 1. import line
 
   static final String FULL = "This character's trade record is 84% full.";
 
   static void journalLinePanel() throws Exception {
-    EviLivePanel panel = panel(r -> { });
+    EviLivePanel panel = panel();
     JTextArea note = panel.journalNote;
     check(!note.isVisible() && note.getText().isEmpty(), "the journal line starts hidden and empty");
     check(note.getCaret() instanceof DefaultCaret && ((DefaultCaret) note.getCaret()).getUpdatePolicy() == DefaultCaret.NEVER_UPDATE,

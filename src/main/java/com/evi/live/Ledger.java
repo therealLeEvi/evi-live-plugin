@@ -1,5 +1,6 @@
 package com.evi.live;
 
+import static com.evi.live.Texts.text;
 import lombok.*;
 import com.evi.live.inprocess.SuggestionOutcomes;
 import com.evi.live.journal.*;
@@ -260,7 +261,7 @@ final class Ledger {
    *                no "suggested, not placed" rows
    */
   static Ledger of(String account, int itemId, StoreState state, Collection<Offer> offers, List<SuggestionOutcomes.Row> joined) {
-    if (account == null) return unavailable("Log in to see your trades of this item.");
+    if (account == null) return unavailable(text("log-see"));
     if (state == null || offers == null) return unavailable("EVI's trade record is not loaded.");
     Map<String, Offer> byId = new HashMap<>();
     for (Offer o : offers) if (o != null && o.offerId != null) byId.put(o.offerId, o);
@@ -302,7 +303,7 @@ final class Ledger {
       long quantity = (Long) f[2], capital = (Long) f[3], net = (Long) f[4], p = (Long) f[5];
       Long firstBuy = (Long) f[6], lastSell = (Long) f[7];
       Tag tag = tagOf.apply(buyId);
-      rows.add(new Row(Kind.SOLD, "Sold " + gp(quantity) + (p < 0 ? " · loss" : ""), "paid " + gp(capital) + ", got " + gp(net) + " after tax",
+      rows.add(new Row(Kind.SOLD, "Sold " + gp(quantity) + (p < 0 ? " · loss" : ""), text("paid-got", gp(capital), gp(net)),
         p, lastSell != null ? lastSell : firstBuy != null ? firstBuy : 0, tag));
       flips++;
       unitsSold += quantity;
@@ -336,7 +337,7 @@ final class Ledger {
         unclaimed.remove(same);
         continue;
       }
-      rows.add(new Row(Kind.SOLD, "Sold " + gp(f.quantity) + (f.profit < 0 ? " · loss" : ""), "paid " + gp(f.capital) + ", got " + gp(f.netProceeds) + " after tax",
+      rows.add(new Row(Kind.SOLD, "Sold " + gp(f.quantity) + (f.profit < 0 ? " · loss" : ""), text("paid-got", gp(f.capital), gp(f.netProceeds)),
         f.profit, f.lastSell, Tag.IMPORTED));
       flips++;
       importedFlips++;
@@ -369,7 +370,7 @@ final class Ledger {
       if (part != null && part.quantity > 0) {
         long soldAt = part.lastSell != null ? part.lastSell : ts;
         rows.add(new Row(Kind.SOLD, "Sold " + gp(part.quantity) + " of " + gp(p.totalQty) + (part.profit < 0 ? " · loss" : ""),
-          "paid " + gp(part.capital) + ", got " + gp(part.netProceeds) + " after tax · the other " + gp(p.remaining) + " not sold yet",
+          text("paid-got-after", gp(part.capital), gp(part.netProceeds), gp(p.remaining)),
           part.profit, soldAt, tagOf.apply(p.buyId)));
         unitsSold += part.quantity;
         partUnits += part.quantity;
@@ -388,7 +389,7 @@ final class Ledger {
       String paid = p.unitCost == Math.floor(p.unitCost) ? "at " + gp((long) p.unitCost) + " each" : "paid " + gp(Math.round(p.unitCost * p.remaining));
       rows.add(new Row(Kind.HOLDING, "Bought " + gp(p.remaining), paid + " · holding"
         + (p.partiallySold ? ", the rest of this buy is sold" : "")
-        + (p.endedUnseen != null ? " · a listing of it ended while EVI was not watching" : ""), null, ts, tagOf.apply(p.buyId)));
+        + (p.endedUnseen != null ? text("listing-ended") : ""), null, ts, tagOf.apply(p.buyId)));
     }
     // offers that ended while EVI was not watching: stated as that, never as a sale
     Set<String> unseen = new HashSet<>();
@@ -396,7 +397,7 @@ final class Ledger {
       Offer o = byId.get(u.offerId);
       if (o == null || o.itemId != itemId || !account.equals(o.account) || !unseen.add(o.offerId)) continue;
       rows.add(new Row(Kind.ENDED_UNSEEN, ("buy".equals(o.side()) ? "Buy offer" : "Listing") + " ended unseen",
-        gp(o.total) + " at " + gp(o.price) + ", " + gp(o.filled) + " filled when EVI last saw it. EVI was not watching when it ended.", null, u.at, tagOf.apply(o.offerId)));
+        text("filled-when", gp(o.total), gp(o.price), gp(o.filled)), null, u.at, tagOf.apply(o.offerId)));
     }
     // cancelled with nothing filled (a cancelled offer that did fill is a lot or a flip above)
     for (Offer o : offers) {
@@ -411,7 +412,7 @@ final class Ledger {
       if (o == null || o.itemId != itemId || !account.equals(o.account)) continue;
       long q = u.unmatchedQty != null ? u.unmatchedQty : o.filled;
       if (!(q > 0)) continue;
-      rows.add(new Row(Kind.SOLD_NO_PURCHASE, "Sold " + gp(q), "at " + gp(unitPrice(o)) + " · no purchase on record, so no profit is counted", null, time(o), Tag.NONE));
+      rows.add(new Row(Kind.SOLD_NO_PURCHASE, "Sold " + gp(q), text("no-purchase-record", gp(unitPrice(o))), null, time(o), Tag.NONE));
       if (time(o) > 0) marks.add(new Mark(Mark.SELL_PLAIN, time(o) / 1000, unitPrice(o), 0, 0));
     }
     // suggestions for the item that no offer followed, one row per run of them
@@ -454,7 +455,7 @@ final class Ledger {
     if (t.own > 0) parts.add(t.own + " your own");
     if (t.imported > 0) parts.add(t.imported + " imported");
     int other = t.flips - t.evi - t.own - t.imported;
-    if (other > 0) parts.add(other + " from before EVI's suggestion record begins");
+    if (other > 0) parts.add(text("from-before", other));
     return parts.isEmpty() ? null : String.join(", ", parts);
   }
 }

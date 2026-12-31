@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -57,9 +58,8 @@ public final class BuyAdvice {
       String name = offer.name != null && !offer.name.isEmpty() ? offer.name : "item " + offer.itemId;
       double remaining = offer.total - offer.filled;
       String bought = offer.filled > 0
-        ? " You have " + gp(offer.filled) + " already" + (isFinite(offer.spent) && offer.spent > 0 ? " at " + gp(offer.spent / offer.filled) + " gp each" : "")
-          + "; cancelling keeps those and only drops the " + gp(remaining) + " still to buy."
-        : " Nothing has filled yet, so cancelling costs nothing.";
+        ? text("you-have", gp(offer.filled), (isFinite(offer.spent) && offer.spent > 0 ? " at " + gp(offer.spent / offer.filled) + " gp each" : ""), gp(remaining))
+        : text("nothing-has");
       if (p == null || p.sellPrice == null || !(p.sellPrice > 0)) {
         if (p != null && p.buyPrice != null && p.buyPrice > 0) {
           var n = new AdviceNote(offer.itemId);
@@ -67,8 +67,7 @@ public final class BuyAdvice {
           n.level = "caution";
           n.label = "Nobody selling";
           n.figures = gp(remaining) + " still buying at " + gp(offer.price);
-          n.message = name + ": nobody is selling to buyers at the moment, so EVI cannot price an exit for the " + gp(remaining)
-            + " you are still buying at " + gp(offer.price) + " gp." + bought + " EVI has no view on whether that changes.";
+          n.message = text("nobody-selling", name, gp(remaining), gp(offer.price), bought);
           out.add(n);
         }
         continue;
@@ -83,10 +82,7 @@ public final class BuyAdvice {
       n.level = marginPerUnit < 0 ? "warn" : "caution";
       n.label = "Margin gone";
       n.figures = gp(offer.price) + " paid · " + gp(netAtMarket) + " after tax";
-      n.message = name + ": your buy at " + gp(offer.price) + " gp no longer has a margin -- buyers are paying " + gp(p.sellPrice)
-        + " gp, which is " + gp(netAtMarket) + " gp after tax, "
-        + (marginPerUnit < 0 ? gp(-marginPerUnit) + " gp BELOW" : "only " + gp(marginPerUnit) + " gp above")
-        + " what you are paying." + bought + " Whether to keep it is your call -- EVI never cancels anything, and it has no view on where the price goes next.";
+      n.message = text("your-buy", name, gp(offer.price), gp(p.sellPrice), gp(netAtMarket), (marginPerUnit < 0 ? gp(-marginPerUnit) + " gp BELOW" : "only " + gp(marginPerUnit) + " gp above"), bought);
       out.add(n);
     }
     return out;

@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.market.HourBucket;
@@ -173,9 +174,7 @@ public final class ThinMarket {
     String who = name == null || name.isEmpty() ? "this item" : name;
     if (stats == null) {
       if (!(archivedHours != null && archivedHours >= MIN_HOURS)) return null;
-      return "Warning: " + who + " did not trade at all in the last " + gp(archivedHours) + " hours EVI has records for, "
-        + "on either side of the market. There is no recent price to buy or sell it at, so an offer may sit indefinitely. "
-        + "That is EVI's own record of the market, not a forecast.";
+      return text("warning-did", who, gp(archivedHours));
     }
     if (stats.hours < MIN_HOURS) return null;
     int w = windowOr12(windowHours);
@@ -188,10 +187,10 @@ public final class ThinMarket {
     double available = availableBoxed == null ? Double.NaN : availableBoxed;
     Double wanted = quantity != null && isFinite(quantity) && quantity > 0 ? quantity : null;
     return "Warning: " + who + " barely trades -- in " + gp(stats.hoursTraded) + " of the last " + gp(stats.hours) + " hours "
-      + "(" + text(jsRound(stats.cadence * 100)) + "%), about " + perDay + " a day. Over those hours, a price like this one was matched again "
-      + "within " + w + " hour" + (w == 1 ? "" : "s") + " only " + text(jsRound(recurrence * 100)) + "% of the time, with typically "
+      + "(" + digits(jsRound(stats.cadence * 100)) + "%), about " + perDay + " a day. Over those hours, a price like this one was matched again "
+      + "within " + w + " hour" + (w == 1 ? "" : "s") + " only " + digits(jsRound(recurrence * 100)) + "% of the time, with typically "
       + gp(available) + " unit" + plural(available) + " available at or under it"
-      + (wanted != null && available < wanted ? ", against the " + gp(wanted) + " you would be buying" : "")
+      + (wanted != null && available < wanted ? text("against-you", gp(wanted)) : "")
       + ". Your offer may simply sit unfilled. That is this item's own record, not a forecast.";
   }
 
@@ -209,8 +208,8 @@ public final class ThinMarket {
     double available = availableBoxed == null ? Double.NaN : availableBoxed;
     Double wanted = quantity != null && isFinite(quantity) && quantity > 0 ? quantity : null;
     return "Fill history: this item traded in " + gp(stats.hoursTraded) + " of the last " + gp(stats.hours) + " hours "
-      + "(" + text(jsRound(stats.cadence * 100)) + "%), and a price like this one was matched again within " + w + " hour" + (w == 1 ? "" : "s") + " "
-      + "in " + text(jsRound(recurrence * 100)) + "% of those cases, typically " + gp(available) + " unit" + plural(available) + " "
+      + "(" + digits(jsRound(stats.cadence * 100)) + "%), and a price like this one was matched again within " + w + " hour" + (w == 1 ? "" : "s") + " "
+      + "in " + digits(jsRound(recurrence * 100)) + "% of those cases, typically " + gp(available) + " unit" + plural(available) + " "
       + "at or under it" + (wanted != null ? " (you would be buying " + gp(wanted) + ")" : "") + ".";
   }
 

@@ -50,7 +50,7 @@ public final class WikiPriceClient {
   static final String HOME = "https://github.com/therealLeEvi/evi-live-plugin";
 
   /** The User-Agent for one purpose: {@code EVI-Live/<version> (<what>; <purpose>; +<home>)}. */
-  static String userAgent(String purpose) { return "EVI-Live/" + VERSION + " (RuneLite plugin; " + purpose + "; +" + HOME + ")"; }
+  static String userAgent(String purpose) { return text("runelite-plugin", VERSION, purpose, HOME); }
 
   /** The derived client (package-private so a test can read its settings: no cache, no redirects, the call limit). */
   final OkHttpClient http;
@@ -91,7 +91,7 @@ public final class WikiPriceClient {
    * every player, naming no item.
    */
   String fiveMinutes(long ts) throws IOException {
-    if (ts <= 0 || ts % 300 != 0) throw new IllegalArgumentException("not the start of a five-minute period: " + ts);
+    if (ts <= 0 || ts % 300 != 0) throw new IllegalArgumentException(text("not-start", ts));
     return get("5m", Long.toString(ts), "five-minute prices for the price graph");
   }
 
@@ -105,7 +105,7 @@ public final class WikiPriceClient {
   private String get(String endpoint, String timestamp, String purpose) throws IOException {
     if (forbiddenThread.getAsBoolean() || SwingUtilities.isEventDispatchThread())
       throw new IllegalStateException(text("prices-a-network"));
-    if (!IN_FLIGHT.compareAndSet(false, true)) throw new IllegalStateException("EVI prices: one Wiki request at a time");
+    if (!IN_FLIGHT.compareAndSet(false, true)) throw new IllegalStateException(text("prices-one"));
     try {
       Request request = new Request.Builder().url(url(endpoint, timestamp)).header("User-Agent", userAgent(purpose)).get().build();
       try (Response response = http.newCall(request).execute()) {
@@ -113,7 +113,7 @@ public final class WikiPriceClient {
         ResponseBody body = response.body();
         if (body == null) throw new IOException("the Wiki sent no body");
         BufferedSource source = body.source();
-        if (source.request(MAX_BYTES + 1)) throw new IOException("the Wiki's answer is larger than " + MAX_BYTES + " bytes");
+        if (source.request(MAX_BYTES + 1)) throw new IOException(text("wiki-answer", MAX_BYTES));
         return source.getBuffer().readUtf8();
       }
     } finally {

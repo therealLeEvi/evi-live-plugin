@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import com.evi.live.journal.*;
 import com.evi.live.market.*;
@@ -47,7 +48,7 @@ public final class HoldingTiers {
     if (p == null) return null;
     String name = holdName != null && !holdName.isEmpty() ? holdName : "item " + holdItemId;
     String qtyText = Js.groupedUs(holdQty), high = Js.groupedUs(p.high);
-    String reasoning = "You're holding " + qtyText + " " + name + " from an earlier buy that hasn't been resold yet -- sell near " + high + " gp before starting anything new.";
+    String reasoning = text("youre-holding", qtyText, name, high);
     Long breakEvenPrice = null, lossIfSoldNow = null;
     Double netIfSoldNow = null;
     if (isFinite(holdBuyPrice) && holdBuyPrice > 0) {
@@ -59,7 +60,7 @@ public final class HoldingTiers {
       double rounded = jsRound(netPerUnit * holdQty);
       double totalNet = rounded == 0 ? 0.0 : rounded;
       breakEvenPrice = Tax.breakEvenSellPrice(holdItemId, holdBuyPrice);
-      String breakEvenText = breakEvenPrice != null && breakEvenPrice != 0 ? " Break-even after tax: " + Js.groupedUs(breakEvenPrice) + " gp." : "";
+      String breakEvenText = breakEvenPrice != null && breakEvenPrice != 0 ? text("break-even", Js.groupedUs(breakEvenPrice)) : "";
       netIfSoldNow = totalNet;
       if (totalNet < 0) lossIfSoldNow = exactLong(Math.abs(totalNet));
       String paid = localeUs(holdBuyPrice);
@@ -67,18 +68,13 @@ public final class HoldingTiers {
         ? "You're holding " + qtyText + " " + name + " bought at " + paid + " gp -- selling near " + high + " gp now would net about +"
           + localeUs(totalNet) + " gp." + breakEvenText
         // A warning, never a block, and not an instruction either way: both numbers, so the choice is informed.
-        : "WARNING: you're holding " + qtyText + " " + name + " bought at " + paid + " gp -- selling near " + high + " gp now would be a LOSS of about "
-          + localeUs(Math.abs(totalNet)) + " gp." + breakEvenText
-          + " Not a recommendation either way: sell now to cap the loss at that amount, or list at or above break-even if you'd rather wait for the price to recover (it may not).";
+        : text("warning-youre", qtyText, name, paid, high, localeUs(Math.abs(totalNet)), breakEvenText);
     }
     FifoMatcher.EndedUnseenMark gone = endedUnseen != null && endedUnseen.price > 0 ? endedUnseen : null;
     if (gone != null) {
       String bought = isFinite(holdBuyPrice) && holdBuyPrice > 0 ? " bought at " + localeUs(holdBuyPrice) + " gp" : "";
       boolean some = gone.quantity > 0 && gone.quantity < holdQty;
-      reasoning = "EVI's record: " + qtyText + " " + name + bought + ". EVI last saw "
-        + (some ? Js.groupedUs(gone.quantity) + " of them" : "this")
-        + " listed at " + Js.groupedUs(gone.price) + " gp; the listing was gone at your next login (it ended while EVI wasn't watching), so EVI can't tell whether it sold. "
-        + (some ? "If it sold and the rest are gone too, press Gone." : "If it sold, press Gone.");
+      reasoning = text("record-last", qtyText, name, bought, (some ? Js.groupedUs(gone.quantity) + " of them" : "this"), Js.groupedUs(gone.price), (some ? text("if-sold") : "If it sold, press Gone."));
       breakEvenPrice = null;
       lossIfSoldNow = null;
       netIfSoldNow = null;
@@ -184,9 +180,7 @@ public final class HoldingTiers {
     String name = (String) c[4];
     Pick s = new Pick(itemId, name, "sell", qty, p.low, p.high, "inventory");
     s.buyId = null;
-    s.reasoning = "You're holding " + Js.groupedUs(qty) + " " + name + " worth an estimated " + gp((double) c[3])
-      + " gp at current prices, with no active offer and no buy EVI ever observed for it -- likely a drop, a quest reward, or stock from before EVI started watching. Sell near "
-      + Js.groupedUs(p.high) + " gp if you don't need it.";
+    s.reasoning = text("youre-holding-worth", Js.groupedUs(qty), name, gp((double) c[3]), Js.groupedUs(p.high));
     return s;
   }
 

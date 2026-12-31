@@ -138,7 +138,7 @@ public final class JsValues {
   }
 
   /** {@code `${n}`}: a number interpolated into a template (ECMAScript Number::toString; -0 prints "0"). */
-  static String text(double n) { return Js.numberToString(n); }
+  static String digits(double n) { return Js.numberToString(n); }
 
   /**
    * An integral JS number as a long: a quantity the JS engine computed with {@code Math.floor}/{@code Math.max}.

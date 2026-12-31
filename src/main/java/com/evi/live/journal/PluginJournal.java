@@ -38,16 +38,9 @@ import net.runelite.client.util.Filepath;
  *       APPEND-ONLY: never rewritten, so another client can follow it by the bytes it has read.
  *       The Store is MACHINE-WIDE like the bridge's (every account's file is replayed into it, which is
  *       what the profit line sums), and it re-reads files another client has appended to before it acts.</li>
- *   <li>{@code journal/imported-<account>.jsonl}: the one-time import's result -- the bridge's records for
- *       that account -- created once under a new name and never changed. Replayed BEFORE the account's
- *       events file, skipping any event the import already holds ({@link BridgeImport#merge}).</li>
- *   <li>{@code import/events.jsonl}: a copy of the bridge's data/events.jsonl, placed there BY THE PLAYER.
- *       Read only while the "Import old trade history" setting is on, once per account (the imported
- *       file records that it happened; {@code journal/import-done-<account>.json} holds its counts).</li>
- *   <li>{@code import/identity-salt.txt} (optional, 9 Oct 2026): the FORMER data folder's salt, placed there by the player. The
- *       bridge journalled each account under the id that salt gives ({@link AccountIds}); a new data folder has a new salt, so
- *       its ids match none of the bridge's records. When present, the import selects this account's records by the id the old
- *       salt gives and files them under the account's current id. Read only, never changed; absent, the import is as before.</li>
+ *   <li>{@code journal/imported-<account>.jsonl}: what the one-time import of 4.0.x brought in (that import is retired; its result
+ *       stays). Never changed. Replayed BEFORE the account's events file, skipping any event the import already holds
+ *       ({@link BridgeImport}).</li>
  * </ul>
  *
  * <h3>The sidebar's marks (SELF-CONTAINED decision 12)</h3>
@@ -153,8 +146,7 @@ public final class PluginJournal {
     if (before != null) before.shutdown(); // a predecessor takes no new work; it only finishes what it has
     submit(() -> {
       if (before != null && !before.executor.awaitTermination(HANDOVER_WAIT_MS, TimeUnit.MILLISECONDS)) {
-        log.accept("EVI journal: the previous journal was still writing after " + HANDOVER_WAIT_MS / 1000
-          + " s; going on, and its remaining lines are read as another writer's");
+        log.accept(text("journal-previous", HANDOVER_WAIT_MS / 1000));
       }
       ioCheck();
       dir.createDirectories();
@@ -239,10 +231,10 @@ public final class PluginJournal {
           }
           f.complete(null);
         } catch (JournalException e) {
-          log.accept("EVI journal: a sidebar mark was refused: " + e.getMessage());
+          log.accept(text("journal-sidebar", e.getMessage()));
           f.complete(e.getMessage());
         } catch (Throwable e) { // never reaches the game or the Swing thread
-          log.accept("EVI journal: a sidebar mark could not be saved: " + e);
+          log.accept(text("journal-sidebar-mark", e));
           f.complete(String.valueOf(e));
         }
       });
@@ -276,25 +268,10 @@ public final class PluginJournal {
    * did not replay), and exceptionally when it is shut down or its queue is full. Reads; never writes.
    */
   public CompletableFuture<EngineView> engineView(long now) {
-    CompletableFuture<EngineView> f = new CompletableFuture<>();
-    if (closed) {
-      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
-      return f;
-    }
-    try {
-      executor.execute(() -> {
-        try {
-          ioCheck();
-          sync();
-          f.complete(store == null ? null : new EngineView(store.state(now), new ArrayList<>(store.offers()), knownAccounts()));
-        } catch (Throwable t) { // reaches the caller's future, never the game
-          f.completeExceptionally(t);
-        }
-      });
-    } catch (RejectedExecutionException e) {
-      f.completeExceptionally(e);
-    }
-    return f;
+    return ask(() -> {
+      sync();
+      return store == null ? null : new EngineView(store.state(now), new ArrayList<>(store.offers()), knownAccounts());
+    });
   }
 
   /**
@@ -305,26 +282,11 @@ public final class PluginJournal {
    */
   public <T> CompletableFuture<T> read(long now,
       BiFunction<StoreState, Collection<Offer>, T> reader) {
-    CompletableFuture<T> f = new CompletableFuture<>();
-    if (closed) {
-      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
-      return f;
-    }
-    try {
-      executor.execute(() -> {
-        try {
-          ioCheck();
-          sync();
-          f.complete(store == null || failure != null ? null
-            : reader.apply(store.state(now), Collections.unmodifiableList(new ArrayList<>(store.offers()))));
-        } catch (Throwable t) { // reaches the caller's future, never the game
-          f.completeExceptionally(t);
-        }
-      });
-    } catch (RejectedExecutionException e) {
-      f.completeExceptionally(e);
-    }
-    return f;
+    return ask(() -> {
+      sync();
+      return store == null || failure != null ? null
+        : reader.apply(store.state(now), Collections.unmodifiableList(new ArrayList<>(store.offers())));
+    });
   }
 
   // ------------------------------------------------------------------------------ the history import (2 Dec 2026)
@@ -336,8 +298,30 @@ public final class PluginJournal {
   /** The last review of each file with what it was made from ({key, review}): re-read only when that changes. Journal thread. */
   private final Map<String, Object[]> historyReviews = new HashMap<>();
 
-  private interface HistoryJob<T> {
+  private interface Job<T> {
     T run() throws Exception;
+  }
+
+  /** Runs {@code job} on the journal thread and answers through the future; returns at once. What it throws reaches the future, never the game. */
+  private <T> CompletableFuture<T> ask(Job<T> job) {
+    CompletableFuture<T> f = new CompletableFuture<>();
+    if (closed) {
+      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
+      return f;
+    }
+    try {
+      executor.execute(() -> {
+        try {
+          ioCheck();
+          f.complete(job.run());
+        } catch (Throwable t) {
+          f.completeExceptionally(t);
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      f.completeExceptionally(e);
+    }
+    return f;
   }
 
   /** The names of the files directly in the import folder. */
@@ -407,41 +391,25 @@ public final class PluginJournal {
   }
 
   /** Runs {@code job} on the journal thread on the current store; a write inside it goes to {@code account}'s file. */
-  private <T> CompletableFuture<T> historyTask(String account, HistoryJob<T> job) {
-    CompletableFuture<T> f = new CompletableFuture<>();
-    if (closed) {
-      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
-      return f;
-    }
-    try {
-      executor.execute(() -> {
-        try {
-          ioCheck();
-          if (failure != null) throw new IllegalStateException("the journal stopped: " + failure);
-          sync();
-          if (store == null) throw new IllegalStateException("the journal is not loaded");
-          markAccount = account;
+  private <T> CompletableFuture<T> historyTask(String account, Job<T> job) {
+    return ask(() -> {
+      if (failure != null) throw new IllegalStateException("the journal stopped: " + failure);
+      sync();
+      if (store == null) throw new IllegalStateException("the journal is not loaded");
+      markAccount = account;
+      try {
+        for (int attempt = 0; ; attempt++) {
           try {
-            for (int attempt = 0; ; attempt++) {
-              try {
-                f.complete(job.run());
-                break;
-              } catch (JournalFile.ConcurrentWrite e) {
-                if (attempt >= 2) throw e;
-                sync(); // another client wrote: re-read, then try again on the current state
-              }
-            }
-          } finally {
-            markAccount = null;
+            return job.run();
+          } catch (JournalFile.ConcurrentWrite e) {
+            if (attempt >= 2) throw e;
+            sync(); // another client wrote: re-read, then try again on the current state
           }
-        } catch (Throwable t) { // reaches the caller's future, never the game
-          f.completeExceptionally(t);
         }
-      });
-    } catch (RejectedExecutionException e) {
-      f.completeExceptionally(e);
-    }
-    return f;
+      } finally {
+        markAccount = null;
+      }
+    });
   }
 
   /** Where the import folder is, as text the player can paste into a file window. Touches no file. */
@@ -497,7 +465,7 @@ public final class PluginJournal {
       if (before[0] < 0) before[0] = importedFrom(source);
       for (JsonObject req : HistoryImport.requests(source, account, r.take(unnamedToo))) store.importFlips(req);
       int accepted = importedFrom(source) - before[0];
-      log.accept("EVI journal: imported " + accepted + " trades from " + IMPORT_DIR + "/" + fileName);
+      log.accept(text("journal-imported", accepted, IMPORT_DIR, fileName));
       return new Result(fileName, source, accepted, 0, r.leftOut(unnamedToo), null);
     });
   }
@@ -509,7 +477,7 @@ public final class PluginJournal {
         throw new JournalException("That import belongs to another character");
       var res = store.importFlips(HistoryImport.removal(source));
       int removed = res.removed == null ? 0 : res.removed;
-      log.accept("EVI journal: took " + removed + " imported trades back out (" + HistoryImport.label(source) + ")");
+      log.accept(text("journal-took", removed, HistoryImport.label(source)));
       return new Result(HistoryImport.label(source), source, 0, removed, null, null);
     });
   }
@@ -535,48 +503,33 @@ public final class PluginJournal {
    */
   public CompletableFuture<SavedLog> exportTradeLog(String fileName, long now,
       BiFunction<StoreState, Collection<Offer>, Map<String, TradeLogExport.Link>> linker) {
-    CompletableFuture<SavedLog> f = new CompletableFuture<>();
-    if (closed) {
-      f.completeExceptionally(new IllegalStateException("the journal is shut down"));
-      return f;
-    }
-    try {
-      executor.execute(() -> {
+    return ask(() -> {
+      sync();
+      if (store == null || failure != null) throw new IllegalStateException(failure != null ? failure : "EVI's trade record is not loaded");
+      StoreState state = store.state(now);
+      List<Offer> offers = new ArrayList<>(store.offers());
+      Map<String, TradeLogExport.Link> links = null;
+      if (linker != null) {
         try {
-          ioCheck();
-          sync();
-          if (store == null || failure != null) throw new IllegalStateException(failure != null ? failure : "EVI's trade record is not loaded");
-          StoreState state = store.state(now);
-          List<Offer> offers = new ArrayList<>(store.offers());
-          Map<String, TradeLogExport.Link> links = null;
-          if (linker != null) {
-            try {
-              links = linker.apply(state, Collections.unmodifiableList(offers));
-            } catch (RuntimeException e) {
-              log.accept("EVI trade log: saved without EVI's suggested prices, which could not be read: " + e);
-            }
-          }
-          var csv = TradeLogExport.of(state, offers, links);
-          Filepath folder = root.joinSegment(TradeLogExport.SHARE_DIR);
-          folder.createDirectories();
-          Filepath target = folder.joinSegment(fileName);
-          Filepath tmp = folder.joinSegment(fileName + ".tmp");
-          tmp.deleteIfExists();
-          try {
-            tmp.write(csv.bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
-            tmp.moveTo(target, StandardCopyOption.REPLACE_EXISTING);
-          } finally {
-            tmp.deleteIfExists();
-          }
-          f.complete(new SavedLog(target, csv.offers, csv.flips));
-        } catch (Throwable t) { // reaches the caller's future, never the game
-          f.completeExceptionally(t);
+          links = linker.apply(state, Collections.unmodifiableList(offers));
+        } catch (RuntimeException e) {
+          log.accept(text("trade-log-saved", e));
         }
-      });
-    } catch (RejectedExecutionException e) {
-      f.completeExceptionally(e);
-    }
-    return f;
+      }
+      var csv = TradeLogExport.of(state, offers, links);
+      Filepath folder = root.joinSegment(TradeLogExport.SHARE_DIR);
+      folder.createDirectories();
+      Filepath target = folder.joinSegment(fileName);
+      Filepath tmp = folder.joinSegment(fileName + ".tmp");
+      tmp.deleteIfExists();
+      try {
+        tmp.write(csv.bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+        tmp.moveTo(target, StandardCopyOption.REPLACE_EXISTING);
+      } finally {
+        tmp.deleteIfExists();
+      }
+      return new SavedLog(target, csv.offers, csv.flips);
+    });
   }
 
   /** Stops accepting work; queued writes still finish. Never interrupts. */
@@ -625,7 +578,7 @@ public final class PluginJournal {
         }
       });
     } catch (RejectedExecutionException e) {
-      if (!closed) log.accept("EVI journal: work queue full; a packet was not journalled");
+      if (!closed) log.accept(text("journal-work"));
     }
   }
 
@@ -635,7 +588,7 @@ public final class PluginJournal {
     Thread t = Thread.currentThread();
     Consumer<String> seam = ioThreadSeam;
     if (seam != null) seam.accept(t.getName());
-    if (t != thread) throw new IllegalStateException("EVI journal file work attempted on " + t.getName() + ", not " + THREAD_NAME);
+    if (t != thread) throw new IllegalStateException(text("journal-file", t.getName(), THREAD_NAME));
   }
 
   private Filepath file(String account) { return dir.joinSegment(JournalFile.fileName(account)); }
@@ -713,7 +666,7 @@ public final class PluginJournal {
               replayFile(g, fresh, held::add, r -> false);
             } catch (Unreadable e) {
               badImports.add(a);
-              if (!brokenImports.contains(a)) log.accept("EVI journal: " + JournalFile.importedFileName(a) + " has an unreadable line and is left out: " + e.getMessage());
+              if (!brokenImports.contains(a)) log.accept(text("journal-has", JournalFile.importedFileName(a), e.getMessage()));
               return false;
             }
           }
@@ -726,7 +679,7 @@ public final class PluginJournal {
             lastLines.put(a, read.lastLine);
           } catch (Unreadable e) {
             bad.add(a);
-            if (!broken.contains(a)) log.accept("EVI journal: " + JournalFile.fileName(a) + " has an unreadable line and is left untouched: " + e.getMessage());
+            if (!broken.contains(a)) log.accept(text("journal-has-unreadable", JournalFile.fileName(a), e.getMessage()));
             return false;
           }
         }
@@ -828,14 +781,14 @@ public final class PluginJournal {
     else if (markAccount != null && r instanceof PersonalUseItem) account = markAccount;
     // A history file the player imported, or took back out (2 Dec 2026): kept in the file of the character that did it.
     else if (markAccount != null && (r instanceof FlipsImported || r instanceof FlipsImportRemoved)) account = markAccount;
-    else throw new JournalException("A " + r.type() + " record names no account; the plugin journal does not write it yet");
+    else throw new JournalException(text("record-names", r.type()));
     if (!Packet.id(account)) throw new JournalException("Invalid account");
     if (broken.contains(account)) throw new JournalException(text("this-account-s"));
     Filepath f = file(account);
     try {
       if (claimed.add(account)) {
         String saved = JournalFile.recoverTail(f, clock.getAsLong());
-        if (saved != null) log.accept("EVI journal: an interrupted last line was saved to " + saved);
+        if (saved != null) log.accept(text("journal-interrupted", saved));
       }
       String line = JournalCodec.encodeLine(r) + "\n";
       long size = JournalFile.append(f, line, consumed.getOrDefault(account, 0L));
@@ -892,8 +845,7 @@ public final class PluginJournal {
     if (sizeBytes > JournalFile.MAX_BYTES)
       return text("this-character-s");
     if (sizeBytes >= (long) (JournalFile.MAX_BYTES * NEARLY_FULL))
-      return "This character's trade record is " + Math.min(99, sizeBytes * 100 / JournalFile.MAX_BYTES)
-        + "% full. Nothing is lost yet; please check for an EVI update before it fills.";
+      return text("character-trade", Math.min(99, sizeBytes * 100 / JournalFile.MAX_BYTES));
     return null;
   }
 
@@ -909,7 +861,7 @@ public final class PluginJournal {
       Consumer<String> l = healthNotice;
       if (l != null) l.accept(text);
     } catch (RuntimeException e) { // a notice must never cost a packet
-      log.accept("EVI journal: could not report the journal's state: " + e);
+      log.accept(text("journal-could", e));
     }
   }
 

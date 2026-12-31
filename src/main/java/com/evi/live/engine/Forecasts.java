@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.Js;
@@ -230,18 +231,12 @@ public final class Forecasts {
     if (o == null || !o.notable) return null;
     String hours = String.valueOf(HORIZON_HOURS), samples = localeUs(o.samples);
     if ("sell".equals(o.worst) && o.sellGap < 0)
-      return "Exit risk: items whose recent price pattern looks like this sold within " + hours + " hours only " + pct(o.sell) + "% of the time (against "
-        + pct(o.buy) + "% for the buy side), across " + samples + " past offers in your price archive. The risk here is being left holding it rather than"
-        + " missing the buy -- consider a smaller quantity or a keener sell price.";
+      return text("exit-risk", hours, pct(o.sell), pct(o.buy), samples);
     if ("sell".equals(o.worst) && o.sellGap > 0)
-      return "Exit outlook: items with this recent price pattern sold within " + hours + " hours " + pct(o.sell) + "% of the time, above the "
-        + pct(BASELINE.sell) + "% norm, though the buy side filled less often (" + pct(o.buy) + "%). Getting in is the harder half here. Based on "
-        + samples + " past offers, not a guarantee.";
+      return text("exit-outlook", hours, pct(o.sell), pct(BASELINE.sell), pct(o.buy), samples);
     if (o.buyGap < 0)
-      return "Entry risk: items with this recent price pattern had their buy offer fill within " + hours + " hours only " + pct(o.buy)
-        + "% of the time, across " + samples + " past offers in your price archive. You may simply not get the stock at this price.";
-    return "Fill outlook: items with this recent price pattern filled the buy " + pct(o.buy) + "% and the sell " + pct(o.sell) + "% of the time within "
-      + hours + " hours, across " + samples + " past offers. Rates from your own archive, not a forecast of price.";
+      return text("entry-risk", hours, pct(o.buy), samples);
+    return text("fill-outlook", pct(o.buy), pct(o.sell), hours, samples);
   }
 
   /** What the forecast hook hands the pick chain for one item: the reading, its outlook and sentence. */

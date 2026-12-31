@@ -43,11 +43,11 @@ public final class HistoryImport {
 
   static final String NOTHING_IMPORTED = " Nothing was imported.";
   public static final String NOT_CSV = text("not-csv");
-  static final String TOO_LARGE = "This file is larger than 10 MB, so EVI did not read it.";
+  static final String TOO_LARGE = text("file-larger");
   static final String NO_TRADES = "EVI found no trades in this file.";
   static final String AMBIGUOUS = text("ambiguous");
   public static final String USED = text("used");
-  public static final String CHANGED = "The file changed after you reviewed it. Review it again.";
+  public static final String CHANGED = text("file-changed");
 
   /** One row that may become an imported flip. */
   @RequiredArgsConstructor
@@ -127,7 +127,7 @@ public final class HistoryImport {
     }
 
     /** "The Profit column is after GE tax". */
-    public String taxBox() { return "The " + taxHeading + " column is after GE tax"; }
+    public String taxBox() { return text("column-after", taxHeading); }
 
     /** The second box, when rows name no character; null when none does. */
     public String mineBox() {
@@ -181,7 +181,7 @@ public final class HistoryImport {
       if (duplicates > 0) p.add(n(duplicates) + " listed twice");
       if (noTime > 0) p.add(n(noTime) + " with no buy or sell time");
       if (noCost > 0) p.add(n(noCost) + " with no cost");
-      if (unknownRows > 0) p.add(n(unknownRows) + rows(unknownRows) + " with an item name EVI does not know (" + unknownExample + ")");
+      if (unknownRows > 0) p.add(text("with-item", n(unknownRows) + rows(unknownRows), unknownExample));
       if (refused > 0) p.add(n(refused) + rows(refused) + " EVI could not read (" + refusedExample + ")");
       return p.isEmpty() ? null : String.join(", ", p);
     }
@@ -304,8 +304,7 @@ public final class HistoryImport {
   private static String understood(String what, String... fields) {
     List<String> shown = new ArrayList<>();
     for (String field : fields) for (String a : CsvImport.aliases().get(field)) shown.add(Character.toUpperCase(a.charAt(0)) + a.substring(1));
-    return "Headings it understands for " + what + ": " + String.join(", ", shown)
-      + ". Rename the column in your spreadsheet, save, and it is read again.";
+    return text("headings-understands", what, String.join(", ", shown));
   }
 
   /**
@@ -320,8 +319,8 @@ public final class HistoryImport {
         if (CsvImport.aliases().get(field).contains(t.toLowerCase(Locale.ROOT))) fits.add(t);
       }
       if (fits.size() > 1)
-        return unreadable(fileName, token, name, "More than one column could be " + column + ": " + String.join(", ", fits) + "." + NOTHING_IMPORTED,
-          clean(header), "Rename every one that is not " + column + " in your spreadsheet, save, and it is read again.");
+        return unreadable(fileName, token, name, text("more-than", column, String.join(", ", fits), NOTHING_IMPORTED),
+          clean(header), text("rename-every", column));
     }
     return unreadable(fileName, token, name, "EVI could not tell which column is " + column + "." + NOTHING_IMPORTED, clean(header), understood(what, fields));
   }
@@ -380,7 +379,7 @@ public final class HistoryImport {
       }
     }
     if (table == null) {
-      if (widest == null) return unreadable(fileName, token, characterName, (parseError == null ? NO_TRADES : "EVI could not read this file as a table: " + parseError) + NOTHING_IMPORTED, null, null);
+      if (widest == null) return unreadable(fileName, token, characterName, (parseError == null ? NO_TRADES : text("could-not-read-file", parseError)) + NOTHING_IMPORTED, null, null);
       Map<String, Integer> m = CsvImport.suggestMapping(widest.get(0));
       if (!m.containsKey("item")) return missing(fileName, token, characterName, widest.get(0), "the item", "the item", "item");
       return missing(fileName, token, characterName, widest.get(0), "the profit", "profit", "profit");

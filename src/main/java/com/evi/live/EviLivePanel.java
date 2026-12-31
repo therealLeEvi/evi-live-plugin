@@ -145,22 +145,6 @@ final class EviLivePanel extends PluginPanel {
   private Runnable loadMovers = () -> { };
   /** What a click on an offer row or on the suggested item's name calls (the plugin's openItemView); nothing until it is set. */
   private volatile Consumer<ItemView.Target> openItem = t -> { };
-  /** The three risk buttons, Low / Medium / High, in RiskLevel order. All drawn identically; the chosen
-   *  one differs ONLY by a lighter outline (see paintRisk). */
-  private final JButton[] riskButtons = new JButton[RiskLevel.values().length];
-  /** The one quiet line under the buttons: the chosen level's aim. */
-  private final JTextArea riskAim = bodyText(RiskLevel.LOW.aim());
-  /** Which level the buttons currently show, so a theme switch can redraw the right outline. */
-  private volatile RiskLevel shownRisk = RiskLevel.LOW;
-  /** The player's "Max share of cash per trade", as last told; null until the plugin says. It decides whether the
-   *  High line names the missing trade-size limit. */
-  private volatile MaxTradeShare shownShare;
-  /** Client-property key carrying a risk button's level. */
-  static final String RISK = "eviRisk";
-  /** Every component of the Risk level section -- its rule, heading, button row and the line under it -- so ONE
-   *  switch (RiskLevel.SHOWN) shows or hides all four together. Hidden since 7 Oct 2026; BoxLayout gives an
-   *  invisible child no room, so a hidden section leaves no gap. */
-  final List<JComponent> riskSection = new ArrayList<>();
 
   // What a component is, so applyTheme can repaint it: "bg" panel background, "card" a raised card,
   // "accent" EVI-coloured text, "text" body text, "muted" a section heading, "button", "field",
@@ -169,7 +153,7 @@ final class EviLivePanel extends PluginPanel {
   static <T extends JComponent> T role(T c, String role) { c.putClientProperty(ROLE, role); return c; }
 
   EviLivePanel(Runnable skip, Runnable personalUse, Runnable notHeld, Runnable block,
-               Runnable resetProfit, Runnable clearSkips, Runnable accept, Consumer<RiskLevel> chooseRisk) {
+               Runnable resetProfit, Runnable clearSkips, Runnable accept) {
     this.clearSkips = clearSkips;
     setLayout(new BorderLayout());
     role(this, "bg");
@@ -232,42 +216,6 @@ final class EviLivePanel extends PluginPanel {
     // -- Realised profit since the count began, with a Reset. Deliberately the journal's own matched-flip
     // total, and it says what it leaves out rather than rounding the story: unmatched sales and unsold
     // purchases are not profit. --
-
-    // -- Risk level: Layout B of the 6 Oct 2026 mock-up, chosen by the maintainer. Between the profit and the
-    // pick on purpose -- the choice sits right above the result it shapes, and a press shows on the
-    // next poll. Three EQUAL buttons: same face, same font, same text colour, nothing filled. The
-    // chosen one is marked by a lighter outline and nothing else, because the panel must never give
-    // one level visual prominence that nudges a player into it (the sidebar rule that rejected an
-    // orange "I took this one"). Deliberately NO green/amber/red anywhere in this row: those colours
-    // already mean the verdict, and a green Low would read as "recommended", a red High as a warning.
-    // Pressing one writes the same config key the settings panel uses (see EviLivePlugin.chooseRisk),
-    // so the two can never disagree. --
-    // HIDDEN since 7 Oct 2026 until the levels are calibrated on live sells: built exactly as before, so the code
-    // and its tests stay whole, and shown only when RiskLevel.SHOWN is true (see the end of this block).
-    JPanel riskRule = section();
-    content.add(riskRule);
-    JLabel riskHeader = sectionHeader("Risk level");
-    content.add(riskHeader);
-    JPanel riskRow = new JPanel(new GridLayout(1, RiskLevel.values().length, 5, 0));
-    holder(riskRow);
-    for (RiskLevel level : RiskLevel.values()) {
-      JButton b = new JButton(level.label());
-      smallFont(b);
-      b.setFocusPainted(false);
-      tip(b, level.aim());
-      b.putClientProperty(RISK, level);
-      b.addActionListener(e -> chooseRisk.accept(level));
-      role(b, "button");
-      riskButtons[level.ordinal()] = b;
-      riskRow.add(b);
-    }
-    paintRisk(RiskLevel.LOW);
-    fullWidth(riskRow);
-    content.add(riskRow);
-    pad(riskAim, 5, 0, 0, 0);
-    content.add(riskAim);
-    riskSection.addAll(Arrays.asList(riskRule, riskHeader, riskRow, riskAim));
-    for (JComponent c : riskSection) c.setVisible(RiskLevel.SHOWN);
 
     content.add(section());
     suggestionCard = new JPanel(new BorderLayout());
@@ -391,9 +339,8 @@ final class EviLivePanel extends PluginPanel {
     strip.add(status, BorderLayout.CENTER);
     content.add(strip);
 
-    // The import line (the maintainer's decision, 6 Oct 2026): ONLY while "Import old trade history" is on and its
-    // file is missing. A fact about setup, so it sits with the connection line; neutral body text, never a
-    // warning colour, because nothing is wrong -- a file has not been put there yet. Hidden otherwise.
+    // The trade record's own line, shown only when there is something to say about it (see journalNotice). A fact
+    // about setup, so it sits with the connection line in neutral body text. Hidden otherwise.
     journalNote.setVisible(false);
     pad(journalNote, 4, 0, 0, 0);
     content.add(journalNote);
@@ -751,7 +698,7 @@ final class EviLivePanel extends PluginPanel {
       tip(acceptButton, !canAccept
         ? text("has-no-record")
         : accepted
-          ? "Recorded as taken. Press again to take that back."
+          ? text("recorded-as")
           : text("tell-you-acted"));
       personalUseButton.setEnabled(holding);
       tip(personalUseButton, holding
@@ -778,44 +725,6 @@ final class EviLivePanel extends PluginPanel {
       // No suggestion on screen (neither a buy nor something held): the row has nothing to act on, so it is not drawn.
       if (row != null) { row.setVisible(holding || buying); row.revalidate(); row.repaint(); }
     });
-  }
-
-  /** Shows which risk level is chosen. Called with the stored setting at startup, on every change
-   *  made in the settings panel, and on a press of one of the buttons. Null means Low, the default.
-   *  Safe from any thread. */
-  void riskLevel(RiskLevel level) {
-    RiskLevel chosen = level == null ? RiskLevel.LOW : level;
-    SwingUtilities.invokeLater(() -> paintRisk(chosen));
-  }
-
-  /** The level AND the player's "Max share of cash per trade": at High with "No limit" the line under the buttons
-   *  says plainly that nothing caps the size of one trade. Called at startup, on a change of either setting and
-   *  on a button press. Safe from any thread. */
-  void riskLevel(RiskLevel level, MaxTradeShare share) {
-    RiskLevel chosen = level == null ? RiskLevel.LOW : level;
-    SwingUtilities.invokeLater(() -> {
-      shownShare = share;
-      paintRisk(chosen);
-    });
-  }
-
-  /** EDT only. The chosen button gets the palette's TEXT colour as a 1px outline and the others its
-   *  RULE colour -- the same neutral pair a section rule and body text already use, so the marking is
-   *  quiet and works under both schemes. Everything else (face, font, text colour) is left exactly as
-   *  the theme paints every other button, which is what keeps the three equal. */
-  void paintRisk(RiskLevel chosen) {
-    shownRisk = chosen;
-    var p = EviTheme.palette();
-    for (JButton b : riskButtons) {
-      if (b == null) continue;
-      boolean on = b.getClientProperty(RISK) == chosen;
-      b.setBorder(new CompoundBorder(
-        BorderFactory.createLineBorder(on ? p.text : p.rule, 1),
-        BorderFactory.createEmptyBorder(5, 0, 5, 0)));
-      named(b, "Risk level " + ((RiskLevel) b.getClientProperty(RISK)).label() + (on ? ", chosen" : ""));
-      b.repaint();
-    }
-    setIfChanged(riskAim, chosen.aim(shownShare));
   }
 
   /** Personal use and Gone, as the card's buttons explain them when they apply -- and as a holding line's menu items do. */
@@ -890,7 +799,7 @@ final class EviLivePanel extends PluginPanel {
           pad(undo, 3, 8, 3, 8);
           undo.setBackground(p.buttonFace);
           undo.setForeground(p.buttonText);
-          tip(undo, "Let EVI suggest buying " + r.name + " again on this character.");
+          tip(undo, text("let-suggest", r.name));
           named(undo, "Unblock " + r.name);
           final int id = r.itemId;
           undo.addActionListener(e -> unblock.accept(id));
@@ -1285,7 +1194,7 @@ final class EviLivePanel extends PluginPanel {
   static String priceLine(Suggestion s) {
     // A patient bid names one price only: what it will sell for is read when it fills, not promised now.
     if (s.bidLeads()) return String.format(Locale.US, "Bid %,d gp each", s.patientBid.price);
-    return String.format(Locale.US, "buy".equals(s.action) ? "Buy %,d \u2192 sell %,d gp each" : "%,d \u2192 %,d gp each",
+    return String.format(Locale.US, "buy".equals(s.action) ? text("buy-sell") : "%,d \u2192 %,d gp each",
       s.buyPrice, s.sellPrice);
   }
 
@@ -1496,7 +1405,6 @@ final class EviLivePanel extends PluginPanel {
       paintTree(importView);
       paintTree(expandView);
       expandView.paint();
-      paintRisk(shownRisk); // the outline colours belong to the palette, so they are redrawn too
       if (suggestionCard != null) suggestionCard.setBorder(suggestionBorder(cardStripe()));
       revalidate();
       repaint();

@@ -30,12 +30,9 @@ final class ExpandView extends JPanel {
   static final String[] TAB_NAMES = {"Market", "Ledger", "Top movers"};
   private static final String[] TAB_TIPS = {"The item's prices and units traded", "Your own trades of this item",
     text("the-biggest-price")};
-  static final String MOVERS_ABOUT = "The biggest price moves of the last 24 hours across the whole Grand Exchange, among items worth "
-    + gp(TopMovers.MIN_PRICE) + " gp or more that traded at least " + gp(TopMovers.MIN_UNITS_DAY) + " units in that day. "
-    + "Each price is the middle of what buyers paid and sellers took over " + TopMovers.WINDOW_HOURS + " hours, set against the same "
-    + TopMovers.WINDOW_HOURS + " hours a day earlier. Under each name: how far what buyers paid and what sellers took moved on their own. This shows what moved. It is not a forecast, and not advice to buy or sell.";
+  static final String MOVERS_ABOUT = text("biggest-price", gp(TopMovers.MIN_PRICE), gp(TopMovers.MIN_UNITS_DAY), TopMovers.WINDOW_HOURS, TopMovers.WINDOW_HOURS);
   static final String MOVERS_LOADING = "Reading EVI's price history...";
-  static final String MOVERS_CLICK = "Click an item to open its Market tab.";
+  static final String MOVERS_CLICK = text("click-item");
   static final String FROM_MOVERS = "From Top movers";
   static final String NO_ITEM = text("no-item");
   private static final String[] COLUMNS = {"When", "What", "Detail", "Result", "Source"};
@@ -346,9 +343,7 @@ final class ExpandView extends JPanel {
   static String moversNoteText(TopMovers m, ZoneId zone) {
     if (m == null) return MOVERS_LOADING;
     if (m.problem != null) return m.problem;
-    return "From EVI's stored price history up to " + AS_OF.format(Instant.ofEpochSecond(m.asOf).atZone(zone))
-      + (m.dayHoursStored < TopMovers.DAY_HOURS ? " (" + m.dayHoursStored + " of the last " + TopMovers.DAY_HOURS + " hours are stored, so units traded are undercounted and some items may be missing)" : "")
-      + ". " + MOVERS_CLICK;
+    return text("from-stored", AS_OF.format(Instant.ofEpochSecond(m.asOf).atZone(zone)), (m.dayHoursStored < TopMovers.DAY_HOURS ? text("last-hours", m.dayHoursStored, TopMovers.DAY_HOURS) : ""), MOVERS_CLICK);
   }
 
   private static JPanel legendRow(ItemView.Entry e, EviTheme.Palette p) {
@@ -483,7 +478,7 @@ final class ExpandView extends JPanel {
     b.add(item, BorderLayout.CENTER);
     b.add(figures, BorderLayout.EAST);
     b.add(sides, BorderLayout.SOUTH);
-    String said = m.name + ": " + gp(m.price) + " gp now, " + gp(m.before) + " a day earlier (" + m.change() + "; " + m.buyers() + ", " + m.sellers() + ")";
+    String said = text("gp-now", m.name, gp(m.price), gp(m.before), m.change(), m.buyers(), m.sellers());
     tip(b, said + ". Click to open its Market tab.");
     named(b, said);
     fullWidth(b);

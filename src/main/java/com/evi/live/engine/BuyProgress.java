@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.Offer;
@@ -31,11 +32,11 @@ public final class BuyProgress {
   /** since(): "45m", "6h", "6.5h", "14h" -- short enough for the card's figures row. */
   static String since(double ms) {
     double mins = jsRound(ms / 60000);
-    if (mins < 90) return text(mins) + "m";
+    if (mins < 90) return digits(mins) + "m";
     double h = mins / 60;
     // A whole number of hours reads as "6h", not "6.0h": the decimal implies a precision this does not have.
-    if (Math.abs(h - jsRound(h)) < 0.05) return text(jsRound(h)) + "h";
-    return (h < 10 ? toFixed(h, 1) : text(jsRound(h))) + "h";
+    if (Math.abs(h - jsRound(h)) < 0.05) return digits(jsRound(h)) + "h";
+    return (h < 10 ? toFixed(h, 1) : digits(jsRound(h))) + "h";
   }
 
   /**
@@ -67,8 +68,7 @@ public final class BuyProgress {
       n.openMinutes = jsRound(openMs / 60000);
       n.filled = filled;
       n.total = total;
-      n.message = "Your pace is " + since(targetDurationMinutes * 60000) + ". "
-        + "EVI is not predicting whether it will fill -- this is the clock and the progress, nothing more.";
+      n.message = text("your-pace", since(targetDurationMinutes * 60000));
       out.add(n);
       order.add(openMs);
     }

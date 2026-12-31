@@ -218,7 +218,7 @@ public final class TierIntentTest {
       check("-0".equals(JsValues.localeUs(-0.0004)) && "-0".equals(JsValues.gp(-0.3)) && "-0".equals(JsValues.gp(-0.5)) && "-1".equals(JsValues.gp(-0.51)),
         "Math.round keeps minus zero, and toLocaleString prints it");
       check("3".equals(JsValues.gp(2.5)) && "-2".equals(JsValues.gp(-2.5)) && "1,152,921,504,606,847,000".equals(JsValues.localeUs(0x1p60)), "half-up, and 2^60 as ICU prints it");
-      check("0".equals(JsValues.text(-0.0)) && "0.30000000000000004".equals(JsValues.text(0.1 + 0.2)), "a template prints -0 as 0");
+      check("0".equals(JsValues.digits(-0.0)) && "0.30000000000000004".equals(JsValues.digits(0.1 + 0.2)), "a template prints -0 as 0");
       Pick fractional = HoldingTiers.computeHoldingSuggestion(latest("{\"561\":{\"high\":214,\"low\":200}}"), 561, 3, "Nature rune", null, 650.0 / 3, null);
       check(fractional.reasoning.contains("bought at 216.667 gp") && fractional.lossIfSoldNow == 20, "a fractional cost basis, as the bridge words it");
     } finally {

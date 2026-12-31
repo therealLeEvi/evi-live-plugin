@@ -612,7 +612,7 @@ public final class EviLiveInProcessStoresTest {
       set(p, "suggestionCache", new SuggestionCache());
       set(p, "openItemPriceCache", new OpenItemPriceCache());
       set(p, "sender", sender);
-      SwingUtilities.invokeAndWait(() -> panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
+      SwingUtilities.invokeAndWait(() -> panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
       set(p, "panel", panel);
     }
 

@@ -386,7 +386,7 @@ public final class EviLiveExpandTest {
     EviLivePanel[] made = new EviLivePanel[1];
     List<ItemView.Target> asked = new ArrayList<>();
     onEdt(() -> {
-      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { });
+      EviLivePanel panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { });
       made[0] = panel;
       panel.onExpand(asked::add, () -> { });
       check(new ItemView(() -> { }, null).expandButton == null, "a view built without an Expand action has no button");

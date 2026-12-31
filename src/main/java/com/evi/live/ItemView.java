@@ -81,10 +81,9 @@ final class ItemView extends JPanel {
      *  leads with the patient bid shows that bid and, like the card, no sell price: it is not known until the bid fills. */
     static Target ofSuggestion(Suggestion s) {
       if (s.bidLeads())
-        return new Target(s.itemId, s.name, EviLivePanel.PATIENT_BID_HEAD + " · " + gp(s.quantity) + " at " + gp(s.cardBuyPrice())
-          + " gp · EVI's suggestion", "EVI's patient bid", s.cardBuyPrice(), null, 0, null);
+        return new Target(s.itemId, s.name, text("gp-suggestion", EviLivePanel.PATIENT_BID_HEAD, gp(s.quantity), gp(s.cardBuyPrice())), "EVI's patient bid", s.cardBuyPrice(), null, 0, null);
       boolean sell = "sell".equals(s.action);
-      String sub = (sell ? "SELL" : "BUY") + " · " + gp(s.quantity) + " at " + gp(sell ? s.sellPrice : s.buyPrice) + " gp · EVI's suggestion";
+      String sub = text("gp-suggestion", (sell ? "SELL" : "BUY"), gp(s.quantity), gp(sell ? s.sellPrice : s.buyPrice));
       return sell
         ? new Target(s.itemId, s.name, sub, "EVI's sell price", s.sellPrice, null, 0, s.breakEvenPrice)
         : new Target(s.itemId, s.name, sub, "EVI's buy price", s.buyPrice, "EVI's sell price", s.sellPrice, null);
@@ -112,11 +111,11 @@ final class ItemView extends JPanel {
 
   static final String LOADING = "Reading EVI's price history...";
   static final String LEDGER_LOADING = "Reading your trades...";
-  static final String LEDGER_EMPTY = "No trades of this item on record for this character.";
+  static final String LEDGER_EMPTY = text("no-trades");
   static final String LEDGER_SOURCE = text("ledger-source");
-  static final String LEDGER_COVERS = LEDGER_SOURCE + " The graph shows the last 7 days; the list goes back further.";
+  static final String LEDGER_COVERS = text("graph-shows", LEDGER_SOURCE);
   static final String GRAPH_TIP = "Show the price graph";
-  static final String EXPAND_TIP = "Open in a larger window (Market, Ledger, Top movers)";
+  static final String EXPAND_TIP = text("open-larger");
   static final String BUYERS_TIP = text("buyers-tip");
   static final String SELLERS_TIP = text("sellers-tip");
   static final String BREAK_EVEN_TIP = text("break-even-tip");
@@ -409,7 +408,7 @@ final class ItemView extends JPanel {
     if (l.stock.endedUnseen) return ENDED_UNSEEN;
     if (!l.stock.covered()) return NO_PURCHASE;
     List<String> said = new ArrayList<>();
-    if (t.left > 0 && l.stock.holds(t)) said.add("Only if " + (t.left == 1 ? "it sells" : "they sell") + " at " + gp(t.price) + ". After tax.");
+    if (t.left > 0 && l.stock.holds(t)) said.add(text("only-if", (t.left == 1 ? "it sells" : "they sell"), gp(t.price)));
     if (t.breakEven != null && !l.stock.onePrice) said.add(SEVERAL_PRICES);
     if (l.stock.placedUnseen) said.add(PLACED_UNSEEN);
     return said.isEmpty() ? null : String.join(" ", said);
@@ -502,7 +501,7 @@ final class ItemView extends JPanel {
   static String coverageText(PriceGraph.Series shown) {
     if (shown == null || shown.missing() <= 0) return null;
     String unit = shown.step == PriceGraph.FIVE ? "five-minute periods" : "hours";
-    return "EVI's price history holds " + shown.storedHours() + " of these " + shown.size() + " " + unit + " so far. The gaps are " + unit + " not stored yet, not " + unit + " without trades.";
+    return text("price-history", shown.storedHours(), shown.size(), unit, unit, unit);
   }
 
   /** The Ledger tab from what is held now: the week's graph with the trades marked, the totals, the list. */
@@ -535,7 +534,7 @@ final class ItemView extends JPanel {
     if (l == null) return LEDGER_LOADING;
     if (l.problem != null) return l.problem;
     if (l.rows.isEmpty()) return LEDGER_EMPTY + " " + covers;
-    return (l.rowCount > l.rows.size() ? "Showing the newest " + l.rows.size() + " of " + gp(l.rowCount) + " entries. " : "") + covers;
+    return (l.rowCount > l.rows.size() ? text("showing-newest", l.rows.size(), gp(l.rowCount)) : "") + covers;
   }
 
   /** Said on the totals while part of a purchase is sold and the rest is not. */
@@ -545,13 +544,13 @@ final class ItemView extends JPanel {
   static List<Entry> totals(Ledger.Totals t) {
     List<Entry> out = new ArrayList<>();
     String part = t.partUnits > 0 ? " " + PART_SOLD_COUNTED : "";
-    out.add(new Entry("TOTAL PROFIT", Ledger.signed(t.profit), PROFIT, false, "The sum of this item's flips that made a profit, after tax." + part));
-    out.add(new Entry("TOTAL LOSS", Ledger.signed(t.loss), t.loss < 0 ? LOSS : null, false, "The sum of this item's flips that made a loss, after tax." + part));
+    out.add(new Entry("TOTAL PROFIT", Ledger.signed(t.profit), PROFIT, false, text("sum-item", part)));
+    out.add(new Entry("TOTAL LOSS", Ledger.signed(t.loss), t.loss < 0 ? LOSS : null, false, text("sum-item-flips", part)));
     out.add(new Entry("NET", Ledger.signed(t.net()), t.net() > 0 ? PROFIT : t.net() < 0 ? LOSS : null, false, "Total profit and total loss together."));
     out.add(new Entry("FLIPS", gp(t.flips), null, false, Ledger.flipsSplit(t)));
     out.add(new Entry("UNITS SOLD", gp(t.unitsSold), null, false, t.partUnits > 0
-      ? "Units sold in those flips, and " + gp(t.partUnits) + " of a purchase that is not fully sold yet." : "Units sold in those flips."));
-    out.add(new Entry("HOLDING", gp(t.holding), null, false, t.holding > 0 ? "Paid " + gp(t.holdingCost) + " for them in all." : null));
+      ? text("units-sold", gp(t.partUnits)) : "Units sold in those flips."));
+    out.add(new Entry("HOLDING", gp(t.holding), null, false, t.holding > 0 ? text("paid-them", gp(t.holdingCost)) : null));
     return out;
   }
 
@@ -739,8 +738,7 @@ final class ItemView extends JPanel {
     }
 
     private void describe() {
-      String about = target == null ? "Price graph" : target.name + ": prices buyers paid and sellers took, and units traded, per hour"
-        + (marks.isEmpty() ? "" : ", with your own buys and sells marked");
+      String about = target == null ? "Price graph" : text("prices-buyers", target.name, (marks.isEmpty() ? "" : ", with your own buys and sells marked"));
       getAccessibleContext().setAccessibleDescription(about);
     }
 
@@ -809,10 +807,9 @@ final class ItemView extends JPanel {
     /** What one hour recorded, in words: the hover text. */
     static String hourText(PriceGraph.Series s, int i, ZoneId zone) {
       String at = HOUR_OF_DAY.format(Instant.ofEpochSecond(s.ts(i)).atZone(zone));
-      if (!s.stored[i]) return at + ": not in EVI's price history yet";
+      if (!s.stored[i]) return text("not-price", at);
       if (s.hi[i] <= 0 && s.lo[i] <= 0) return at + ": no trades recorded";
-      return at + ": buyers paid " + (s.hi[i] > 0 ? gp(s.hi[i]) : "-") + ", sellers took " + (s.lo[i] > 0 ? gp(s.lo[i]) : "-")
-        + ", " + gp(s.vol[i]) + " traded";
+      return text("buyers-paid", at, (s.hi[i] > 0 ? gp(s.hi[i]) : "-"), (s.lo[i] > 0 ? gp(s.lo[i]) : "-"), gp(s.vol[i]));
     }
 
     /** One of the player's own trades in words: the hover text over its mark. */

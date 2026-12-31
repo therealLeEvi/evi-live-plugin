@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -99,7 +100,7 @@ public final class SellSupport {
     for (Point p : series) {
       // A null point has no answer in JS (p.timestamp throws), so it is not skipped here either; reading() turns it into
       // "no reading", as server.mjs's catch does.
-      if (p == null) throw new IllegalArgumentException("a null point in the sell-support series (the JS throws here)");
+      if (p == null) throw new IllegalArgumentException(text("null-point"));
       if (!(p.timestamp >= start && p.timestamp < end)) continue;
       double price = num(p.avgHighPrice), vol = num(p.highPriceVolume);
       if (price > 0 && vol > 0) {
@@ -171,12 +172,9 @@ public final class SellSupport {
     if (support == null || support.supported) return null;
     String quoted = isFinite(sellPrice) ? gp(sellPrice) + " gp" : "the sell price";
     if (support.units == null || support.units == 0 || Double.isNaN(support.units))
-      return "Warning: nobody bought this item at all in the last " + hoursText(support) + " hours, so the sell price of " + quoted
-        + " rests on almost no trading. Your sale may not fill.";
+      return text("warning-nobody", hoursText(support), quoted);
     String perItem = gp(Math.abs(nullAsZero(support.netAtAverage)));
-    return "Warning: the sell price of " + quoted + " rests on very few trades. Over the last " + hoursText(support) + " hours, "
-      + localeUs(support.units) + " buyers paid an average of " + gp(nullAsZero(support.averagePaid))
-      + " gp -- at that price this flip loses about " + perItem + " gp per item after tax.";
+    return text("warning-sell", quoted, hoursText(support), localeUs(support.units), gp(nullAsZero(support.averagePaid)), perItem);
   }
 
   private static String hoursText(Detail d) { return d.hours == null ? "null" : String.valueOf(d.hours); }
@@ -252,19 +250,13 @@ public final class SellSupport {
       if (requireMarginOverTax && !Gates.marginClearsTax(detail.netAtAverage, taxAtSupport, bar)) {
         Detail d = detail.copy();
         d.thinnerThanTax = true;
-        return new Result(true, "Set aside: at the price buyers are actually paying this makes about " + gp(detail.netAtAverage)
-          + " gp a unit, against the " + gp(taxAtSupport) + " gp tax on each one. An edge thinner than its own tax does not survive a single"
-          + " price step -- measured over 335 hours, trades like this lose GP a third of the time,"
-          + " however large the quantity makes the total look.", d);
+        return new Result(true, text("set-aside-price", gp(detail.netAtAverage), gp(taxAtSupport)), d);
       }
       if (supportedTotal < minProfit) {
         double quotedTotal = (double) (candidate.sellPrice - Tax.estimateUnitTax(candidate.itemId, candidate.sellPrice) - candidate.buyPrice) * qty;
         Detail d = detail.copy();
         d.belowMinimumAtSupportedPrice = true;
-        return new Result(false, "Warning: " + (minProfitChosen ? "below your " + gp(minProfit) + " gp minimum" : "worth under " + gp(minProfit) + " gp")
-          + " at the price buyers are actually paying. The quoted spread makes this look like " + gp(quotedTotal) + " gp, but over the last "
-          + hoursText(detail) + " hours " + (detail.units == null ? "null" : localeUs(detail.units)) + " buyers paid an average of " + gp(nullAsZero(detail.averagePaid))
-          + " gp, which makes it about " + gp(supportedTotal) + " gp.", d);
+        return new Result(false, text("warning-price", (minProfitChosen ? text("below-your", gp(minProfit)) : "worth under " + gp(minProfit) + " gp"), gp(quotedTotal), hoursText(detail), (detail.units == null ? "null" : localeUs(detail.units)), gp(nullAsZero(detail.averagePaid)), gp(supportedTotal)), d);
       }
     }
     if (warning != null) return new Result(false, warning, detail);

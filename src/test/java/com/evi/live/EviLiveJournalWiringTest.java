@@ -167,7 +167,7 @@ public final class EviLiveJournalWiringTest {
       set(p, "lifecycle", 1L);
       set(p, "suggestionCache", new SuggestionCache());
       set(p, "openItemPriceCache", new OpenItemPriceCache());
-      set(p, "panel", new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
+      set(p, "panel", new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
       check(!root.joinSegment("journal-compare.jsonl").exists(), "no comparison log is ever written");
       javax.swing.SwingUtilities.invokeAndWait(() -> { }); // let the panel's EDT writes settle
 

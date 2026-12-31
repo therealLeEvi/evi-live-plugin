@@ -1,5 +1,6 @@
 package com.evi.live;
 
+import static com.evi.live.Texts.text;
 import java.util.Locale;
 import javax.inject.*;
 import net.runelite.api.*;
@@ -100,10 +101,9 @@ class SuggestionHintWidget {
   private String label(GEOffer.PromptField field, Suggestion s) {
     String key = keyName();
     switch (field) {
-      case QUANTITY: return "EVI: press " + key + " for quantity " + format(s.quantity);
-      case BUY_PRICE: return "EVI: press " + key + " for " + (s.bidLeads() ? "patient bid " : "buy price ") + format(s.cardBuyPrice()) + " gp";
-      case SELL_PRICE: return "EVI: press " + key + " for sell price " + format(s.sellPrice) + " gp"
-        + (s.sellsAtLoss() && s.breakEvenPrice != null ? " - LOSS, break-even " + format(s.breakEvenPrice) + " gp" : "");
+      case QUANTITY: return text("press-quantity", key, format(s.quantity));
+      case BUY_PRICE: return text("press-gp", key, (s.bidLeads() ? "patient bid " : "buy price "), format(s.cardBuyPrice()));
+      case SELL_PRICE: return text("press-sell", key, format(s.sellPrice), (s.sellsAtLoss() && s.breakEvenPrice != null ? text("loss-break", format(s.breakEvenPrice)) : ""));
       default: return "";
     }
   }

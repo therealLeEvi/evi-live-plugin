@@ -53,12 +53,12 @@ final class CrashDetection {
     Band band = measuredBandFor(c.baseHi);
     String perHour = c.normalPerHour >= 10 ? JsValues.gp(c.normalPerHour) : ThinMarket.stripPointZero(JsValues.toFixed(c.normalPerHour, 1));
     String who = name == null || name.isEmpty() ? "Item " + c.itemId : name;
-    String head = who + " is crashing: buyers are paying about " + JsValues.gp(c.hi) + " gp, " + JsValues.text(JsValues.jsRound(c.drop * 100))
+    String head = who + " is crashing: buyers are paying about " + JsValues.gp(c.hi) + " gp, " + JsValues.digits(JsValues.jsRound(c.drop * 100))
       + "% under its 24-hour average of " + JsValues.gp(c.baseHi) + " gp, with " + JsValues.gp(c.units) + " traded in the last " + WINDOW_MINUTES
       + " minutes (normally about " + perHour + " an hour).";
     String why = mine != null && !mine.isEmpty() ? " " + mine : "";
     String history = band != null ? " Cause unknown. Of " + band.n + " crashes like this in " + band.label + " over the last " + MEASURED_DAYS + " days, "
-      + JsValues.text(JsValues.jsRound(band.back * 100)) + "% had made back most of the drop a day later and " + JsValues.text(JsValues.jsRound(band.lower * 100))
+      + JsValues.digits(JsValues.jsRound(band.back * 100)) + "% had made back most of the drop a day later and " + JsValues.digits(JsValues.jsRound(band.lower * 100))
       + "% were lower still" + (band.n < 30 ? " (a small sample)" : "") + ". That is history, not a forecast for this one." : " Cause unknown.";
     return head + why + history;
   }
@@ -80,12 +80,12 @@ final class CrashDetection {
     Band band = measuredBandFor(c.baseHi);
     String perHour = c.normalPerHour >= 10 ? JsValues.gp(c.normalPerHour) : ThinMarket.stripPointZero(JsValues.toFixed(c.normalPerHour, 1));
     String who = name == null || name.isEmpty() ? "Item " + c.itemId : name;
-    String message = who + " is crashing: buyers pay about " + JsValues.gp(c.hi) + " gp, " + JsValues.text(JsValues.jsRound(c.drop * 100))
+    String message = who + " is crashing: buyers pay about " + JsValues.gp(c.hi) + " gp, " + JsValues.digits(JsValues.jsRound(c.drop * 100))
       + "% under its 24-hour average of " + JsValues.gp(c.baseHi) + " gp." + (mine != null && !mine.isEmpty() ? " " + mine : "");
     String volume = JsValues.gp(c.units) + " traded in the last " + WINDOW_MINUTES + " minutes (normally about " + perHour + " an hour). Cause unknown.";
     String history = band != null ? " Of " + band.n + " similar crashes in " + band.label + " (" + MEASURED_DAYS + " days" + (band.n < 30 ? ", a small sample" : "")
-      + "), " + JsValues.text(JsValues.jsRound(band.back * 100)) + "% had made back most of the drop a day later and "
-      + JsValues.text(JsValues.jsRound(band.lower * 100)) + "% were lower still. History, not a forecast." : "";
+      + "), " + JsValues.digits(JsValues.jsRound(band.back * 100)) + "% had made back most of the drop a day later and "
+      + JsValues.digits(JsValues.jsRound(band.lower * 100)) + "% were lower still. History, not a forecast." : "";
     return new Note(message, volume + history);
   }
 

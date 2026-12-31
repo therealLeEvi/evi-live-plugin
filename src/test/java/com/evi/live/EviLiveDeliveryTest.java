@@ -33,21 +33,20 @@ public final class EviLiveDeliveryTest {
    *  the wrong source, toggle or slot counts -- the verifier proved that by sabotage (a null source and
    *  a hard-coded true both passed). This is the wiring check: config and slot fields go in, the
    *  panel's text comes out, and nothing in between is restated. */
-  static String diagnosisFromPoll(boolean market,boolean cushion,SuggestionSource source,int free,int collectable)throws Exception {
+  static String diagnosisFromPoll(boolean market,SuggestionSource source,int free,int collectable)throws Exception {
     Method poll=EviLivePlugin.class.getDeclaredMethod("pollSuggestion",long.class);poll.setAccessible(true);
     EviLivePlugin p=new EviLivePlugin();
     set(p,"gson",new Gson());
     set(p,"config",new EviLiveConfig(){
       public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
       public boolean includeMarketWide(){return market;}
-      public boolean marginSafetyCushion(){return cushion;}
       public SuggestionSource suggestionSource(){return source;}
     });
     set(p,"running",true);set(p,"lifecycle",1L);
     set(p,"suggestionCache",new SuggestionCache());
     set(p,"openItemPriceCache",new OpenItemPriceCache());
     set(p,"freeSlots",free);set(p,"collectableSlots",collectable);
-    EviLivePanel panel=new EviLivePanel(()->{},()->{},()->{},()->{},()->{}, () -> { }, () -> { }, level -> { });
+    EviLivePanel panel=new EviLivePanel(()->{},()->{},()->{},()->{},()->{}, () -> { }, () -> { });
     set(p,"panel",panel);
     set(p,"answers",(AnswerSource)query->"{\"suggestion\":null}");
     poll.invoke(p,1L);
@@ -71,32 +70,18 @@ public final class EviLiveDeliveryTest {
 
     Method suggestionQuery=EviLivePlugin.class.getDeclaredMethod("suggestionQuery");suggestionQuery.setAccessible(true);
     Method resetMethod=EviLivePlugin.class.getDeclaredMethod("reset");resetMethod.setAccessible(true);
-    // marginSafetyCushion briefly defaulted to ON, which blocked every live candidate and left the
-    // player with no suggestion at all (see EviLiveConfig's own doc). It's back to off by default
-    // like every other setting here, so an untouched config sends an empty query again. The
-    // explicit marginSafetyCushion(){return false;} overrides in the tests below predate that and
-    // are now redundant, but still pin those tests to "cushion off" whatever the default becomes.
     EviLivePlugin defaults=new EviLivePlugin();
     set(defaults,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}});
     check("".equals(suggestionQuery.invoke(defaults)),"With the trade-size cap and market-wide suggestions turned off, an otherwise-untouched config must send an empty query");
-    Method cushionItem=EviLiveConfig.class.getDeclaredMethod("marginSafetyCushion");
-    check("requireMarginAboveNoise".equals(cushionItem.getAnnotation(net.runelite.client.config.ConfigItem.class).keyName()),"marginSafetyCushion must use its new keyName, so a 'true' RuneLite stored under the old on-by-default key is not picked up");
 
     EviLivePlugin tuned=new EviLivePlugin();
     set(tuned,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.T500K;}
-      public boolean marginSafetyCushion(){return false;}
       public String itemBlocklist(){return "4151, 995";}
-      public RiskLevel riskLevelV2(){return RiskLevel.HIGH;}
       public boolean includeMarketWide(){return true;}
       public TradePace tradePace(){return TradePace.FAST;}
     });
-    // The risk levels are HIDDEN (RiskLevel.SHOWN false, 7 Oct 2026): a High stored under riskLevelV2 must NOT reach the
-    // request, so the other four settings appear exactly as before and risk= does not.
-    check("minProfit=500000&blocklist=4151,995&includeMarket=1&duration=120".equals(suggestionQuery.invoke(tuned)),"While the risk levels are hidden a stored High must not be sent; the other four settings appear as before, includeMarket then duration last: "+suggestionQuery.invoke(tuned));
-    // The dormant path, kept whole for when the levels return: with the switch on, all five appear.
-    set(tuned,"riskLevelsShown",true);
-    check("minProfit=500000&blocklist=4151,995&risk=high&includeMarket=1&duration=120".equals(suggestionQuery.invoke(tuned)),"With the risk levels shown, all five settings must appear in the query string when set, includeMarket then duration last (cushion disabled here so this test stays about exactly those five)");
+    check("minProfit=500000&blocklist=4151,995&includeMarket=1&duration=120".equals(suggestionQuery.invoke(tuned)),"Every setting that is set appears, in order: "+suggestionQuery.invoke(tuned));
 
     // MinProfitTier: replaces the old free-form gp field with plain preset tiers, AUTO meaning
     // "any profit, no floor" -- must behave exactly like the old default of 0 (left off the query
@@ -104,65 +89,42 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin autoTier=new EviLivePlugin();
     set(autoTier,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.AUTO;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(autoTier)),"AUTO (the default tier) must be left off the query entirely, same as the old free-form field's 0");
 
     EviLivePlugin t100k=new EviLivePlugin();
     set(t100k,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.T100K;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("minProfit=100000".equals(suggestionQuery.invoke(t100k)),"T100K alone, with no leading '&', when it's the only tuned setting");
 
     EviLivePlugin t200k=new EviLivePlugin();
     set(t200k,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.T200K;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("minProfit=200000".equals(suggestionQuery.invoke(t200k)),"T200K's gp figure");
 
     EviLivePlugin t1m=new EviLivePlugin();
     set(t1m,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.T1M;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("minProfit=1000000".equals(suggestionQuery.invoke(t1m)),"T1M's gp figure");
 
     EviLivePlugin t2m=new EviLivePlugin();
     set(t2m,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.T2M;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("minProfit=2000000".equals(suggestionQuery.invoke(t2m)),"T2M's gp figure");
-
-    // marginSafetyCushion: off by default (see the `defaults` test above); explicitly disabling it
-    // must leave the query exactly as before this setting existed, and turning it on must combine
-    // with a profit tier in the documented order (minProfit=, then cushion=1, then everything else).
-    EviLivePlugin cushionExplicitOff=new EviLivePlugin();
-    set(cushionExplicitOff,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
-    });
-    check("".equals(suggestionQuery.invoke(cushionExplicitOff)),"Explicit marginSafetyCushion=false must be left off the query, matching pre-existing behaviour");
-
-    EviLivePlugin cushionWithTier=new EviLivePlugin();
-    set(cushionWithTier,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public MinProfitTier minProfitThreshold(){return MinProfitTier.T500K;}
-      public boolean marginSafetyCushion(){return true;}
-    });
-    check("minProfit=500000".equals(suggestionQuery.invoke(cushionWithTier)),"A stored margin-above-noise switch is never sent: the built-in engine has no such check (12 Nov 2026)");
 
     EviLivePlugin noDurationPreference=new EviLivePlugin();
     set(noDurationPreference,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public TradePace tradePace(){return TradePace.NONE;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(noDurationPreference)),"Explicit NONE (no preference) must be left off the query, matching the default");
 
     EviLivePlugin durationOnly=new EviLivePlugin();
     set(durationOnly,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public TradePace tradePace(){return TradePace.MEDIUM;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("duration=360".equals(suggestionQuery.invoke(durationOnly)),"duration alone, with no leading '&', when it's the only tuned setting");
     // Every pace sends the minutes measured to actually complete a round trip: see TradePace's own
@@ -182,7 +144,6 @@ public final class EviLiveDeliveryTest {
       EviLivePlugin p=new EviLivePlugin();
       set(p,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
         public SuggestionSource suggestionSource(){return v;}
-        public boolean marginSafetyCushion(){return false;}
       });
       String q=(String)suggestionQuery.invoke(p);
       // 10 Nov 2026: the market flag comes from Suggest from alone; Your history only is the one choice without it.
@@ -194,7 +155,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin noFloor=new EviLivePlugin();
     set(noFloor,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public MinProfitTier minProfitThreshold(){return MinProfitTier.NONE;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("minProfit=1".equals(suggestionQuery.invoke(noFloor)),"\"No minimum (high risk)\" must send the smallest positive floor, so the bridge leaves it alone");
     check(MinProfitTier.AUTO.gp()==0,"AUTO sends nothing and lets the bridge choose");
@@ -234,11 +194,6 @@ public final class EviLiveDeliveryTest {
       else check("HISTORY_ONLY".equals(written.get("suggestionSource")) && "true".equals(written.get("includeMarketWide")) && written.size()==2,
         "A toggle that was off must move to Your history only, once, and reset the toggle: "+written);
     }
-    Method oldMarketGetter=EviLiveConfig.class.getDeclaredMethod("includeMarketSuggestions");
-    net.runelite.client.config.ConfigItem oldMarketItem=oldMarketGetter.getAnnotation(net.runelite.client.config.ConfigItem.class);
-    check("includeMarketSuggestions".equals(oldMarketItem.keyName()),"The retired market-wide item must keep its keyName, so a stored value still loads");
-    check(oldMarketItem.hidden(),"The retired market-wide item must be hidden");
-    check(oldMarketGetter.getReturnType()==boolean.class,"The retired market-wide item must stay a boolean");
     // maxTradeShare: on by default at 25% (see MaxTradeShare's own doc for the backtest), so an
     // untouched config sends stackShare=25 -- and, since 6 Oct 2026, includeMarket=1 and no profile.
     // No limit restores the old, uncapped sizing.
@@ -296,64 +251,39 @@ public final class EviLiveDeliveryTest {
     Suggestion profitableSell=lossGson.fromJson("{\"itemId\":1,\"action\":\"sell\",\"sellPrice\":130,\"breakEvenPrice\":91,\"lossIfSoldNow\":null}",Suggestion.class);
     check(!profitableSell.sellsAtLoss(),"A profitable sell with a known break-even is not a loss");
 
-    EviLivePlugin mediumRisk=new EviLivePlugin();
-    set(mediumRisk,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public RiskLevel riskLevelV2(){return RiskLevel.MEDIUM;}
-      public boolean marginSafetyCushion(){return false;}
-    });
-    // Low is now the default on both sides, so Medium must be sent explicitly -- otherwise choosing
-    // Medium would silently get the bridge's Low default and the setting would lie.
-    check("".equals(suggestionQuery.invoke(mediumRisk)),"While the risk levels are hidden a stored Medium must send nothing (Low, the bridge's default): "+suggestionQuery.invoke(mediumRisk));
-    set(mediumRisk,"riskLevelsShown",true);
-    check("risk=medium".equals(suggestionQuery.invoke(mediumRisk)),"With the risk levels shown, Medium must be sent explicitly now that Low is the default");
-    EviLivePlugin lowRisk=new EviLivePlugin();
-    set(lowRisk,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
-    });
-    check(EviLiveConfig.class.getMethod("riskLevelV2").invoke(new EviLiveConfig(){})==RiskLevel.LOW,"Low is the default risk level");
-    check("".equals(suggestionQuery.invoke(lowRisk)),"The default (Low) is left off the query, matching the bridge's own default");
-
     EviLivePlugin marketOnly=new EviLivePlugin();
     set(marketOnly,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
       public boolean includeMarketWide(){return true;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("includeMarket=1".equals(suggestionQuery.invoke(marketOnly)),"includeMarket=1 alone, with no leading '&', when it's the only tuned setting");
 
     EviLivePlugin marketOff=new EviLivePlugin();
     set(marketOff,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}
       public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(marketOff)),"Explicit includeMarketWide=false must be left off the query entirely");
 
-    // The Exit-risk check (keyName exitRiskCheck since 4.0.0) and its policy: OFF (the default) must send neither param, even
-    // if the policy alone is non-default -- there's nothing to have a policy about without a horizon. ~6 hours always sends its
-    // policy too, even the default (warn), so the query stays self-explanatory either way.
+    // The Exit-risk check (keyName exitRiskCheck since 4.0.0) sends nothing at OFF (the default). ~6 hours also
+    // says that the check only ever warns.
     EviLivePlugin forecastOff=new EviLivePlugin();
     set(forecastOff,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public ForecastHorizon exitRiskCheck(){return ForecastHorizon.OFF;}
-      public ForecastPolicy forecastPolicy(){return ForecastPolicy.SKIP;}
-      public boolean marginSafetyCushion(){return false;}
     });
-    check("".equals(suggestionQuery.invoke(forecastOff)),"Explicit OFF must be left off the query even with a non-default policy, matching the default");
+    check("".equals(suggestionQuery.invoke(forecastOff)),"Explicit OFF must be left off the query, matching the default");
     check(new EviLiveConfig(){}.exitRiskCheck()==ForecastHorizon.OFF,"The Exit-risk check defaults to Off");
 
     EviLivePlugin forecastSixHour=new EviLivePlugin();
     set(forecastSixHour,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public ForecastHorizon exitRiskCheck(){return ForecastHorizon.SIX_HOUR;}
-      public boolean marginSafetyCushion(){return false;}
     });
-    check("forecast=6h&onForecast=warn".equals(suggestionQuery.invoke(forecastSixHour)),"An enabled check must always send its policy too, even when the policy itself is left at its default (warn)");
+    check("forecast=6h&onForecast=warn".equals(suggestionQuery.invoke(forecastSixHour)),"An enabled check must say it only warns");
 
     EviLivePlugin forecastWithDuration=new EviLivePlugin();
     set(forecastWithDuration,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public TradePace tradePace(){return TradePace.FAST;}
       public ForecastHorizon exitRiskCheck(){return ForecastHorizon.SIX_HOUR;}
-      public ForecastPolicy forecastPolicy(){return ForecastPolicy.SKIP;}
-      public boolean marginSafetyCushion(){return false;}
     });
-    check("duration=120&forecast=6h&onForecast=skip".equals(suggestionQuery.invoke(forecastWithDuration)),"forecast=/onForecast= must follow duration= in the query string, joined with '&' like every other setting here");
+    check("duration=120&forecast=6h&onForecast=warn".equals(suggestionQuery.invoke(forecastWithDuration)),"forecast=/onForecast= must follow duration= in the query string, joined with '&' like every other setting here");
     // THE NEW KEYNAME (the maintainer's decision, 8 Oct 2026): ~1 hour and Overnight are gone, so the setting moved to a key no
     // stored value of theirs can be under. Only Off and ~6 hours remain, and nothing the plugin sends is 1h or overnight.
     net.runelite.client.config.ConfigItem exitItem=EviLiveConfig.class.getDeclaredMethod("exitRiskCheck").getAnnotation(net.runelite.client.config.ConfigItem.class);
@@ -373,7 +303,6 @@ public final class EviLiveDeliveryTest {
     snapshot.put(11232,15);snapshot.put(995,50000000);snapshot.put(4151,1);
     EviLivePlugin inventoryOff=new EviLivePlugin();
     set(inventoryOff,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(inventoryOff,"inventoryQuantities",snapshot);
     check("".equals(suggestionQuery.invoke(inventoryOff)),"suggestIdleInventory defaults to off, so a populated inventory snapshot must still be left off the query");
@@ -381,14 +310,12 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin inventoryOnEmpty=new EviLivePlugin();
     set(inventoryOnEmpty,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public boolean suggestIdleInventory(){return true;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(inventoryOnEmpty)),"suggestIdleInventory=true with an empty inventory snapshot (the default) must still produce an empty query");
 
     EviLivePlugin inventoryOn=new EviLivePlugin();
     set(inventoryOn,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public boolean suggestIdleInventory(){return true;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(inventoryOn,"inventoryQuantities",snapshot);
     check("includeInventory=1&inventory=995:50000000,4151:1,11232:15".equals(suggestionQuery.invoke(inventoryOn)),"Inventory items must be sent sorted by item ID for a deterministic query string");
@@ -403,7 +330,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin inventoryInRaid=new EviLivePlugin();
     set(inventoryInRaid,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public boolean suggestIdleInventory(){return true;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(inventoryInRaid,"inventoryQuantities",snapshot);
     set(inventoryInRaid,"client",java.lang.reflect.Proxy.newProxyInstance(net.runelite.api.Client.class.getClassLoader(),new Class[]{net.runelite.api.Client.class},inRaid));
@@ -428,7 +354,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin inventoryOverworld=new EviLivePlugin();
     set(inventoryOverworld,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
       public boolean suggestIdleInventory(){return true;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(inventoryOverworld,"inventoryQuantities",snapshot);
     set(inventoryOverworld,"client",java.lang.reflect.Proxy.newProxyInstance(net.runelite.api.Client.class.getClassLoader(),new Class[]{net.runelite.api.Client.class},openWorld));
@@ -477,7 +402,6 @@ public final class EviLiveDeliveryTest {
     // fallback (pickPersistentOpenPosition, bridge/suggestions.mjs) to this account specifically.
     EviLivePlugin accountPlugin=new EviLivePlugin();
     set(accountPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(accountPlugin)),"No account known yet (null, the default) must be left off the query entirely");
     set(accountPlugin,"account","deadbeef0123456789");
@@ -491,7 +415,6 @@ public final class EviLiveDeliveryTest {
     // still reaches the bridge rather than being treated the same as "unknown".
     EviLivePlugin cashPlugin=new EviLivePlugin();
     set(cashPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(cashPlugin)),"Unknown cash stack (-1, the default) must be left off the query entirely");
     set(cashPlugin,"cashStack",0);
@@ -507,7 +430,6 @@ public final class EviLiveDeliveryTest {
     // plain live-market price for it regardless of flip history or ranking.
     EviLivePlugin openItemPlugin=new EviLivePlugin();
     set(openItemPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(openItemPlugin)),"No GE slot open (-1, the default) must be left off the query entirely");
     set(openItemPlugin,"openOfferItemId",314);
@@ -522,7 +444,6 @@ public final class EviLiveDeliveryTest {
     updateHeld.setAccessible(true);
     EviLivePlugin holdPlugin=new EviLivePlugin();
     set(holdPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     check("".equals(suggestionQuery.invoke(holdPlugin)),"Nothing held yet: the query must be unaffected");
 
@@ -591,7 +512,6 @@ public final class EviLiveDeliveryTest {
     Method refresh=EviLivePlugin.class.getDeclaredMethod("refreshActiveSlotItemIds");refresh.setAccessible(true);
     EviLivePlugin excludePlugin=new EviLivePlugin();
     set(excludePlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     EviLivePlugin.Offer[] exSlots=(EviLivePlugin.Offer[])get(excludePlugin,"slots");
     exSlots[0]=new EviLivePlugin.Offer();exSlots[0].state="EMPTY";
@@ -643,66 +563,54 @@ public final class EviLiveDeliveryTest {
     final String MARKET_ONLY_NONE="No market-wide pick passes your settings right now. \"Suggest from\" is set to Market only,"
       +" so your own trade history was not considered -- switch it to include that too.";
     final String BOTH_NONE="Nothing passes your settings right now -- neither your own trade history nor a market-wide pick.";
-    final String CUSHION=" \"Require margin above price noise\" is on, and it currently skips most candidates -- turn it off to see them.";
     final String GE_FULL="Every Grand Exchange slot is in use, so there is nowhere to place another offer."
       +" EVI will suggest again as soon as one frees up.";
     SuggestionSource[] sources={null,SuggestionSource.HISTORY_FIRST,SuggestionSource.BEST_OF_BOTH,SuggestionSource.MARKET_ONLY,SuggestionSource.HISTORY_ONLY};
     String[] whenOff={HISTORY_ONLY,HISTORY_ONLY,HISTORY_ONLY,HISTORY_ONLY,HISTORY_ONLY};
     String[] whenOn={BOTH_NONE,BOTH_NONE,BOTH_NONE,MARKET_ONLY_NONE,BOTH_NONE};
     for(int i=0;i<sources.length;i++) {
-      String off=EviLivePlugin.noSuggestionMessage(false,false,1,0,sources[i]);
-      String on=EviLivePlugin.noSuggestionMessage(true,false,1,0,sources[i]);
+      String off=EviLivePlugin.noSuggestionMessage(false,1,0,sources[i]);
+      String on=EviLivePlugin.noSuggestionMessage(true,1,0,sources[i]);
       check(whenOff[i].equals(off),"Market-wide OFF, source "+sources[i]+": wrong message: "+off);
       check(whenOn[i].equals(on),"Market-wide ON, source "+sources[i]+": wrong message: "+on);
-      // The margin check is named only when something was actually searched.
-      check((whenOff[i]+CUSHION).equals(EviLivePlugin.noSuggestionMessage(false,true,1,0,sources[i])),
-        "Market-wide OFF with the margin check on, source "+sources[i]+": "+EviLivePlugin.noSuggestionMessage(false,true,1,0,sources[i]));
-      check((whenOn[i]+CUSHION).equals(EviLivePlugin.noSuggestionMessage(true,true,1,0,sources[i])),
-        "Market-wide ON with the margin check on, source "+sources[i]+": "+EviLivePlugin.noSuggestionMessage(true,true,1,0,sources[i]));
-      // A full Grand Exchange is said as such whatever the settings, and blames neither the source,
-      // the toggle nor the margin check, none of which ran.
-      for(boolean market:new boolean[]{false,true})for(boolean cushion:new boolean[]{false,true})
-        check(GE_FULL.equals(EviLivePlugin.noSuggestionMessage(market,cushion,0,0,sources[i])),"A full GE must say so, source "+sources[i]+", market "+market+", cushion "+cushion);
+      // A full Grand Exchange is said as such whatever the settings, and blames neither the source
+      // nor the toggle, which never ran.
+      for(boolean market:new boolean[]{false,true})
+        check(GE_FULL.equals(EviLivePlugin.noSuggestionMessage(market,0,0,sources[i])),"A full GE must say so, source "+sources[i]+", market "+market);
       // Finished offers waiting to be collected mean ranking DID happen, so the ordinary wording stands.
-      check(whenOn[i].equals(EviLivePlugin.noSuggestionMessage(true,false,0,2,sources[i])),"Collectable offers must leave the ordinary wording, source "+sources[i]);
+      check(whenOn[i].equals(EviLivePlugin.noSuggestionMessage(true,0,2,sources[i])),"Collectable offers must leave the ordinary wording, source "+sources[i]);
     }
     // No player-facing sentence may carry the old jargon. Checked over what the PLUGIN returns for
-    // every (source, toggle, margin check, slot state) combination, not over this test's own
+    // every (source, toggle, slot state) combination, not over this test's own
     // literals, which could never fail from a change to the plugin.
     int jargonChecked=0;
     for(SuggestionSource src:new SuggestionSource[]{null,SuggestionSource.HISTORY_FIRST,SuggestionSource.BEST_OF_BOTH,SuggestionSource.MARKET_ONLY})
-      for(boolean market:new boolean[]{false,true})for(boolean cushion:new boolean[]{false,true})
+      for(boolean market:new boolean[]{false,true})
         for(int[] sl:new int[][]{{1,0},{0,0},{0,2},{-1,-1}}) {
-          String m=EviLivePlugin.noSuggestionMessage(market,cushion,sl[0],sl[1],src);
+          String m=EviLivePlugin.noSuggestionMessage(market,sl[0],sl[1],src);
           check(m!=null && !m.isEmpty(),"Every combination must produce a sentence");
           check(!m.toLowerCase().contains("reviewed flip"),"\"reviewed flip\" is jargon a new player cannot read: "+m);
           jargonChecked++;
         }
-    check(jargonChecked==64,"The jargon sweep must cover all 64 combinations, ran "+jargonChecked);
+    check(jargonChecked==32,"The jargon sweep must cover all 32 combinations, ran "+jargonChecked);
     // THE WIRING, through the real poll path into the real panel. Each case is chosen so that a
     // wrong value on ONE argument at the call site changes the sentence: the source (null or any
     // other), the toggle (hard-coded either way), the margin check, and the slot counts.
     String wired;
     // 10 Nov 2026: the first argument is now the HIDDEN toggle, which must change nothing; Suggest from carries the market.
-    wired=diagnosisFromPoll(false,false,SuggestionSource.MARKET_ONLY,1,0);
+    wired=diagnosisFromPoll(false,SuggestionSource.MARKET_ONLY,1,0);
     check(MARKET_ONLY_NONE.equals(wired),"Poll path, Market only + the hidden toggle off: the market WAS searched, got: "+wired);
-    wired=diagnosisFromPoll(true,false,SuggestionSource.MARKET_ONLY,1,0);
+    wired=diagnosisFromPoll(true,SuggestionSource.MARKET_ONLY,1,0);
     check(MARKET_ONLY_NONE.equals(wired),"Poll path, Market only: got: "+wired);
-    wired=diagnosisFromPoll(false,false,SuggestionSource.BEST_OF_BOTH,1,0);
+    wired=diagnosisFromPoll(false,SuggestionSource.BEST_OF_BOTH,1,0);
     check(BOTH_NONE.equals(wired),"Poll path, Best of both + the hidden toggle off: both were searched, got: "+wired);
-    wired=diagnosisFromPoll(true,false,SuggestionSource.HISTORY_ONLY,1,0);
+    wired=diagnosisFromPoll(true,SuggestionSource.HISTORY_ONLY,1,0);
     check(HISTORY_ONLY.equals(wired),"Poll path, Your history only must reach the message as market off, got: "+wired);
-    wired=diagnosisFromPoll(true,true,SuggestionSource.HISTORY_FIRST,1,0);
-    check(BOTH_NONE.equals(wired),"Poll path, a stored margin-above-noise switch must NOT be blamed for an empty answer (the built-in engine never applies it), got: "+wired);
-    wired=diagnosisFromPoll(true,false,SuggestionSource.HISTORY_FIRST,0,0);
+    wired=diagnosisFromPoll(true,SuggestionSource.HISTORY_FIRST,0,0);
     check(GE_FULL.equals(wired),"Poll path, the slot counts must reach the message, got: "+wired);
-    wired=diagnosisFromPoll(true,false,SuggestionSource.HISTORY_FIRST,0,2);
+    wired=diagnosisFromPoll(true,SuggestionSource.HISTORY_FIRST,0,2);
     check(BOTH_NONE.equals(wired),"Poll path, collectable offers must reach the message, got: "+wired);
-    // The shorter overloads are the default source with unknown slot counts.
-    check(BOTH_NONE.equals(EviLivePlugin.noSuggestionMessage(true,false)),"Two-arg call, market on");
-    check(HISTORY_ONLY.equals(EviLivePlugin.noSuggestionMessage(false,false)),"Two-arg call, market off");
-    check((BOTH_NONE+CUSHION).equals(EviLivePlugin.noSuggestionMessage(true,true)),"Two-arg call, margin check on");
-    check(BOTH_NONE.equals(EviLivePlugin.noSuggestionMessage(true,false,-1,-1)),"An unknown slot count must change nothing");
+    check(BOTH_NONE.equals(EviLivePlugin.noSuggestionMessage(true,-1,-1,null)),"An unknown slot count must change nothing");
     // NOTIFIER: warn-level only, announced once per condition per item. The plugin polls every two
     // seconds, so without the dedupe one standing offer would notify about 1,800 times an hour --
     // and a notifier that cries wolf gets the whole plugin switched off.
@@ -822,7 +730,6 @@ public final class EviLiveDeliveryTest {
     // because the journal only sees the Grand Exchange and never learns stock left another way.
     EviLivePlugin heldPlugin=new EviLivePlugin();
     set(heldPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     // The bridge believes 810 (darts), 32032 (keel parts) and 4151 are held; only 4151 really is.
     set(heldPlugin,"bridgePositionItems",new java.util.TreeSet<>(java.util.Arrays.asList(810,32032,4151)));
@@ -849,7 +756,6 @@ public final class EviLiveDeliveryTest {
     // has actually been observed this session.
     EviLivePlugin slotPlugin=new EviLivePlugin();
     set(slotPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     EviLivePlugin.Offer[] capacitySlots=(EviLivePlugin.Offer[])get(slotPlugin,"slots");
     for(int i=0;i<8;i++){capacitySlots[i]=new EviLivePlugin.Offer();capacitySlots[i].state="SELLING";capacitySlots[i].itemId=100+i;capacitySlots[i].total=10;capacitySlots[i].filled=0;}
@@ -1141,7 +1047,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin pollPlugin=new EviLivePlugin();
     set(pollPlugin,"gson",new Gson());
     set(pollPlugin,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;} // suggestionQuery() (called at the top of every real pollSuggestion()) needs this
-      public boolean marginSafetyCushion(){return false;}
     });
     set(pollPlugin,"running",true);set(pollPlugin,"lifecycle",1L);
     set(pollPlugin,"inventorySnapshotEstablished",true);
@@ -1230,7 +1135,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin pollPlugin2=new EviLivePlugin();
     set(pollPlugin2,"gson",new Gson());
     set(pollPlugin2,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(pollPlugin2,"running",true);set(pollPlugin2,"lifecycle",1L);
     set(pollPlugin2,"suggestionCache",new SuggestionCache());
@@ -1253,7 +1157,6 @@ public final class EviLiveDeliveryTest {
     EviLivePlugin pollPlugin3=new EviLivePlugin();
     set(pollPlugin3,"gson",new Gson());
     set(pollPlugin3,"config",new EviLiveConfig(){public MaxTradeShare maxTradeShare(){return MaxTradeShare.OFF;}public SuggestionSource suggestionSource(){return SuggestionSource.HISTORY_ONLY;}
-      public boolean marginSafetyCushion(){return false;}
     });
     set(pollPlugin3,"running",true);set(pollPlugin3,"lifecycle",1L);
     set(pollPlugin3,"suggestionCache",new SuggestionCache());
@@ -1284,8 +1187,8 @@ public final class EviLiveDeliveryTest {
     // and forecastHorizon was REPLACED by exitRiskCheck (its 1h/overnight values no longer exist; everyone starts at Off).
     // importBridgeHistory (the companion app's old history, copied once), tradeDuration and tradingProfile (both hidden and without effect) went on 30 Dec 2026, by the maintainer's decision.
     check(keyNames.equals(new java.util.TreeSet<>(java.util.Arrays.asList(
-      "suggestionKeybind","showSuggestionHint","minProfitTier","itemBlocklist","riskLevel","includeMarketSuggestions","riskLevelV2","includeMarketWide",
-      "maxTradeShare","tradePace","suggestionSource","suggestIdleInventory","exitRiskCheck","forecastPolicy","requireMarginAboveNoise","notifyAdvice","panelTheme","suggestionFocus",
+      "suggestionKeybind","showSuggestionHint","minProfitTier","itemBlocklist","includeMarketWide",
+      "maxTradeShare","tradePace","suggestionSource","suggestIdleInventory","exitRiskCheck","notifyAdvice","panelTheme","suggestionFocus",
       "maxPositions","positionSizing","importHistoryFile","shareInviteDismissedVersion","fiveMinuteGraph"))),
       "A setting's keyName changed or disappeared, which would reset it for existing users: "+keyNames);
     // No visible setting names the bridge, the companion app, the scanner or the dashboard (4.0.0 wording inventory).
@@ -1297,6 +1200,6 @@ public final class EviLiveDeliveryTest {
         check(!words.contains(bad),"Visible setting \""+it.name()+"\" names \""+bad+"\": "+words);
     }
 
-    System.out.println("PASS: the suggestion-settings query builder (including target trade duration), the cash-stack query building, the open-offer-item query building, the held-for-resale query building (including the held item's own buy offerId), the active-slot/skip exclude query building, the skip-suggestion and block callbacks, the accept-suggestion callback (the pick left on screen and not set aside, the toggle, the no-op without an engine-issued id), the persisted-suggestion inventory verification, the poll-time auto-skip of a stale persisted suggestion, the personal-use button callback (no-op on a buy suggestion; an item-level exclusion for owned gear the idle-inventory tier offered, with no buy behind it; the session-local exclusion on an actual held item), the inventory-quantity/idle-inventory-suggestion query building, the sell-quantity correction against actual current inventory (including its end-to-end effect through pollSuggestion), the in-progress-offer slots= query building (item:remainingQty pairs, excluding terminal-but-uncollected offers), the activeOffers snapshot itself (price/direction/name/remaining quantity, terminal offers excluded), the offer-drift cancel/relist hint (buy offers below market, sell offers above market, within-threshold and missing-price cases all left unflagged), the offer fill-time hint (on-pace and no-estimate cases left unflagged, minutes phrased as hours past 60, the -1 no-volume sentinel never printed as a number, and the wording kept to a hedged volume observation rather than a fill guarantee), Held.price/holdBuyPrice (the real spent/filled average paid, correctly rounded, sent only when known, and never fabricated when no spent data was observed), the MinProfitTier preset tiers (AUTO left off the query exactly like the old free-form field's 0, each tier's own gp figure), and marginSafetyCushion (off by default under its new keyName, combining correctly with a profit tier when opted in, and explicit-off matching pre-existing behaviour), the sidebar's full GE offer list snapshot (uncollected offers included, cleared on reset), the no-suggestion message wording, the cash stack counting coins AND platinum tokens at 1,000 gp each without overflowing (a full stack of both is ~2.149 trillion) and reporting -1 rather than 0 when the inventory cannot be read, the members= world-type parameter, the focus= parameter (All items sends nothing), the Exit-risk check under its new keyName, and the keyName registry");
+    System.out.println("PASS: the suggestion-settings query builder (including target trade duration), the cash-stack query building, the open-offer-item query building, the held-for-resale query building (including the held item's own buy offerId), the active-slot/skip exclude query building, the skip-suggestion and block callbacks, the accept-suggestion callback (the pick left on screen and not set aside, the toggle, the no-op without an engine-issued id), the persisted-suggestion inventory verification, the poll-time auto-skip of a stale persisted suggestion, the personal-use button callback (no-op on a buy suggestion; an item-level exclusion for owned gear the idle-inventory tier offered, with no buy behind it; the session-local exclusion on an actual held item), the inventory-quantity/idle-inventory-suggestion query building, the sell-quantity correction against actual current inventory (including its end-to-end effect through pollSuggestion), the in-progress-offer slots= query building (item:remainingQty pairs, excluding terminal-but-uncollected offers), the activeOffers snapshot itself (price/direction/name/remaining quantity, terminal offers excluded), the offer-drift cancel/relist hint (buy offers below market, sell offers above market, within-threshold and missing-price cases all left unflagged), the offer fill-time hint (on-pace and no-estimate cases left unflagged, minutes phrased as hours past 60, the -1 no-volume sentinel never printed as a number, and the wording kept to a hedged volume observation rather than a fill guarantee), Held.price/holdBuyPrice (the real spent/filled average paid, correctly rounded, sent only when known, and never fabricated when no spent data was observed), the MinProfitTier preset tiers (AUTO left off the query exactly like the old free-form field's 0, each tier's own gp figure), the sidebar's full GE offer list snapshot (uncollected offers included, cleared on reset), the no-suggestion message wording, the cash stack counting coins AND platinum tokens at 1,000 gp each without overflowing (a full stack of both is ~2.149 trillion) and reporting -1 rather than 0 when the inventory cannot be read, the members= world-type parameter, the focus= parameter (All items sends nothing), the Exit-risk check under its new keyName, and the keyName registry");
   }
 }

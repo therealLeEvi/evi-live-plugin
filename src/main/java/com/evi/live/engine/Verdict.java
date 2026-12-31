@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -65,7 +66,7 @@ public final class Verdict {
     // A sell that would realise a loss outranks everything else. Warn, never block.
     if (s.lossIfSoldNow != null && s.lossIfSoldNow > 0) {
       List<Line> l = new ArrayList<>();
-      l.add(new Line(false, "Down " + gp(s.lossIfSoldNow) + " gp at today's price"));
+      l.add(new Line(false, text("down-gp", gp(s.lossIfSoldNow))));
       if (s.breakEvenPrice != null) l.add(new Line(null, "Break-even after tax: " + gp(s.breakEvenPrice)));
       // The patient listing price (Patience), when the rule spoke: neutral, the player's choice either way.
       if (s.patience != null) l.add(new Line(null, Patience.line(s.patience)));
@@ -76,21 +77,21 @@ public final class Verdict {
     if ("holding".equals(s.source) && s.endedUnseen != null) {
       checks.add(new Line(null, "Last seen listed at " + gp(s.endedUnseen.price)));
       checks.add(new Line(null, "Gone at your next login"));
-      checks.add(new Line(null, "No sale seen, so no profit is claimed"));
+      checks.add(new Line(null, text("no-sale")));
       level = CAUTION;
       label = "Ended while EVI was away";
     }
     // A holding that is NOT a loss draws a card too (30 Sept: only the bad news used to).
     if ("holding".equals(s.source) && finite(s.netIfSoldNow) && s.netIfSoldNow >= 0) {
-      checks.add(new Line(true, "+" + gp(s.netIfSoldNow) + " gp over what you paid"));
+      checks.add(new Line(true, text("gp-over", gp(s.netIfSoldNow))));
       if (s.breakEvenPrice != null) checks.add(new Line(null, "Break-even after tax: " + gp(s.breakEvenPrice)));
       label = label != null ? label : "Above break-even"; // JS: label || 'Above break-even'
     }
     // Stock EVI never watched being bought: there is no profit to state, only what the stack is worth today.
     if ("inventory".equals(s.source)) {
       double worth = (double) s.sellPrice * qty;
-      if (worth > 0) checks.add(new Line(null, "Worth ~" + gp(worth) + " at today's price"));
-      checks.add(new Line(null, "No buy on record, so no profit is claimed"));
+      if (worth > 0) checks.add(new Line(null, text("worth-today", gp(worth))));
+      checks.add(new Line(null, text("no-buy")));
       level = CLEAR.equals(level) ? CAUTION : level;
       label = label != null ? label : "Not bought through EVI";
     }
@@ -133,7 +134,7 @@ public final class Verdict {
       if (share < 0.25) {
         level = CLEAR.equals(level) ? CAUTION : level;
         label = label != null ? label : "Rarely traded";
-        checks.add(new Line(false, "Traded only " + s.fillHistoryHoursTraded + " of " + s.fillHistoryHours + " hours"));
+        checks.add(new Line(false, text("traded-only", s.fillHistoryHoursTraded, s.fillHistoryHours)));
       } else {
         checks.add(new Line(true, "Traded " + s.fillHistoryHoursTraded + " of " + s.fillHistoryHours + " hours"));
       }

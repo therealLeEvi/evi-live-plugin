@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -32,7 +33,7 @@ public final class FillModel {
   }
 
   static final List<Band> SHARE_BANDS = Collections.unmodifiableList(Arrays.asList(
-    new Band("tiny (under 1% of an hour's volume)", 0.01),
+    new Band(text("tiny-under"), 0.01),
     new Band("small (1-10%)", 0.10),
     new Band("moderate (10-50%)", 0.50),
     new Band("large (50-200%)", 2),
@@ -184,14 +185,13 @@ public final class FillModel {
     if (chance == null) return null;
     double hours = withinMinutes / 60;
     String window = hours >= 1
-      ? (hours % 1 == 0 ? text(hours) : toFixed(hours, 1)) + " hour" + (hours == 1 ? "" : "s")
-      : text(jsRound(withinMinutes)) + " minutes";
+      ? (hours % 1 == 0 ? digits(hours) : toFixed(hours, 1)) + " hour" + (hours == 1 ? "" : "s")
+      : digits(jsRound(withinMinutes)) + " minutes";
     // No typical time when NONE of the offers filled (the maintainer, 7 Oct 2026, fixed in JS first): the band's median is
     // then null, which used to print "typically 0 minutes" beside "0% finished".
     Double median = chance.medianMinutes;
     String typical = median == null || !isFinite(median) ? ""
-      : ", typically " + (median < 90 ? text(jsRound(median)) + " minutes" : toFixed(median / 60, 1) + " hours");
-    return "Of your own past offers this size relative to the item's trading, " + text(jsRound(chance.probability * 100)) + "% finished within "
-      + window + " (" + chance.samples + " offers" + typical + "). That is your own record, not a forecast.";
+      : ", typically " + (median < 90 ? digits(jsRound(median)) + " minutes" : toFixed(median / 60, 1) + " hours");
+    return text("your-own-past", digits(jsRound(chance.probability * 100)), window, chance.samples, typical);
   }
 }

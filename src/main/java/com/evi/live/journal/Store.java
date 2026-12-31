@@ -303,7 +303,7 @@ public final class Store {
   public boolean ingest(JsonElement input, long now) {
     Packet p = Packet.validate(input);
     Session oldSession = sessions.get(p.session);
-    if (p.ts > now + 60000) throw new JournalException("Plugin clock is ahead of EVI's clock");
+    if (p.ts > now + 60000) throw new JournalException(text("plugin-clock"));
     if (oldSession != null && !Objects.equals(oldSession.account, p.account)) throw new JournalException("Session account changed");
     if (oldSession != null && p.seq <= oldSession.seq) return true;
     for (Packet.SlotOffer o : p.offers) {
@@ -502,7 +502,7 @@ public final class Store {
     Offer o = offers.get(buyId);
     // An ended-unseen buy counts as finished here: its filled units are an open lot, so the card's Personal use reaches it.
     if (o == null || !"buy".equals(o.side()) || !(o.finished() || endedUnseen.containsKey(buyId)) || !o.knownStart || !(o.filled > 0))
-      throw new JournalException("Unknown or not-yet-observed buy");
+      throw new JournalException(text("unknown-or"));
     if (personal == personalUse.contains(buyId)) return;
     append(new PersonalUse(!personal, buyId));
   }
@@ -571,7 +571,7 @@ public final class Store {
     }
     JsonElement fe = a.get("flips");
     if (fe == null || !fe.isJsonArray() || fe.getAsJsonArray().size() == 0 || fe.getAsJsonArray().size() > 500)
-      throw new JournalException("Import between 1 and 500 flips per request");
+      throw new JournalException(text("import-between"));
     JsonArray flipsIn = fe.getAsJsonArray();
     List<ImportedFlip> clean = new ArrayList<>();
     Set<String> batchContent = new HashSet<>();
@@ -581,7 +581,7 @@ public final class Store {
       if (fp == null || fp.isEmpty() || fp.length() > 300) throw new JournalException("Every imported flip needs a fingerprint");
       String item = Js.string(f.get("item"));
       if (!Js.integer(f.get("itemId"), 1, Js.INT32_MAX) || item == null || item.isEmpty() || item.length() > 150)
-        throw new JournalException("Every imported flip needs a resolved itemId and name");
+        throw new JournalException(text("every-imported"));
       Double profitD = Js.number(f.get("profit"));
       if (!Js.integer(f.get("quantity"), 1, Js.INT32_MAX) || profitD == null || !Js.isSafeInteger(profitD) || !Js.integer(f.get("capital")))
         throw new JournalException("Invalid quantity, capital or profit");

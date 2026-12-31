@@ -1,5 +1,6 @@
 package com.evi.live.inprocess;
 
+import static com.evi.live.Texts.text;
 import lombok.*;
 import com.evi.live.engine.Pick;
 import com.google.gson.*;
@@ -124,7 +125,7 @@ public final class SuggestionRecords {
     try {
       append(LOG, LOG_MAX_BYTES, e);
     } catch (IOException | RuntimeException ex) {
-      log.accept("EVI: a suggestion could not be logged, so it has no \"I took this one\" button: " + ex);
+      log.accept(text("suggestion-could", ex));
       return null;
     }
     return id;
@@ -148,7 +149,7 @@ public final class SuggestionRecords {
     try {
       append(ACCEPTED, ACCEPTED_MAX_BYTES, r);
     } catch (IOException | RuntimeException ex) {
-      log.accept("EVI: \"I took this one\" could not be saved: " + ex);
+      log.accept(text("i-took", ex));
       return false;
     }
     byId.put(id, r);
@@ -200,7 +201,7 @@ public final class SuggestionRecords {
     try (InputStream in = f.openInputStream()) {
       for (String l : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n", -1)) if (!l.isEmpty()) out.add(l);
     } catch (IOException e) {
-      log.accept("EVI: " + f.getFileName() + " could not be read: " + e);
+      log.accept(text("could-not-read-2", f.getFileName(), e));
     }
     return out;
   }

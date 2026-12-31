@@ -30,10 +30,10 @@ final class ShareInvite {
   /** Hidden config item (group evilive): the plugin version at which "Not now" was pressed. A new keyName, never a reused one. */
   static final String CONFIG_KEY = "shareInviteDismissedVersion";
 
-  static final String INVITE = "Want to help improve EVI? Your logs will make a difference!";
+  static final String INVITE = text("want-help");
   static final String SAVE_BUTTON = "Save my trade log...";
   static final String NOT_NOW_BUTTON = "Not now";
-  static final String NOT_NOW_NOTE = "Not now hides this until the next EVI update.";
+  static final String NOT_NOW_NOTE = text("not-now");
 
   static final String CONFIRM_TITLE = "Share your trade log";
   static final List<String> CONFIRM_TEXT = List.of(
@@ -57,7 +57,7 @@ final class ShareInvite {
   }
 
   /** "Saved 1,234 offers and 56 flips to:" -- the real counts, grouped the US way whatever the machine's locale. */
-  static String savedCounts(int offers, int flips) { return String.format(Locale.US, "Saved %,d offers and %,d flips to:", offers, flips); }
+  static String savedCounts(int offers, int flips) { return String.format(Locale.US, text("saved-offers"), offers, flips); }
 
   /** The file as a player finds it, relative to their home folder (the folder's name from PluginFolder, never typed here). */
   static String displayPath(String fileName) { return PluginFolder.PATH + "/" + TradeLogExport.SHARE_DIR + "/" + fileName; }

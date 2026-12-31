@@ -1,5 +1,6 @@
 package com.evi.live.engine;
 
+import static com.evi.live.Texts.text;
 import static com.evi.live.engine.JsValues.*;
 import lombok.*;
 import com.evi.live.journal.*;
@@ -107,24 +108,24 @@ public final class Relist {
       if (!pastTheClock && !drifted) continue;
       double hours = openMinutes / 60;
       String rounded = ThinMarket.stripPointZero(toFixed(hours, hours < 10 ? 1 : 0)); // "8 hours", not "8.0 hours"
-      String waited = hours >= 1 ? rounded + " hour" + ("1".equals(rounded) ? "" : "s") : text(jsRound(openMinutes)) + " minutes";
+      String waited = hours >= 1 ? rounded + " hour" + ("1".equals(rounded) ? "" : "s") : digits(jsRound(openMinutes)) + " minutes";
       String what = offer.remaining > 0 ? localeUs(offer.remaining) + " still unsold" : "unsold";
       // The 6-7h figure is EVI's OWN measurement over one player's sell offers, never "your own asks".
       String head = pastTheClock
         ? what + " after " + waited + "."
-        : toFixed(gap * 100, 1) + "% over the going rate, " + what + ". Past 1%, asks have taken 6-7h to sell in EVI's measurements, and a third never did.";
+        : text("over-going", toFixed(gap * 100, 1), what);
       String message;
       double suggestedPrice;
       if (breakEven == null) {
         suggestedPrice = market;
-        message = head + " Relisting nearer " + localeUs(market) + " would be likelier to sell. EVI doesn't know what you paid, so check it is still a profit.";
+        message = text("relisting-nearer", head, localeUs(market));
       } else if (!marketUnderBreakEven) {
         suggestedPrice = market;
-        message = head + " Relisting at market still clears your break-even of " + localeUs(breakEven) + " after tax. Your call -- EVI never relists for you.";
+        message = text("relisting-market", head, localeUs(breakEven));
       } else {
         // The market is under water. Say so and stop; cutting a loss is the player's decision.
         suggestedPrice = breakEven;
-        message = head + " The market is now BELOW your break-even (" + localeUs(breakEven) + " after tax), so relisting there would lock in a loss. Hold or cut -- EVI won't choose for you.";
+        message = text("market-now", head, localeUs(breakEven));
       }
       // ON THE CARD, not one hover away (28 Oct 2026, the maintainer: "if evi did it isn't clearly visible enough"). Below
       // break-even the card's own line states how far the market is under break-even and, where the patience rule speaks,
@@ -133,9 +134,7 @@ public final class Relist {
       if (marketUnderBreakEven) {
         detail = message;
         String under = toFixed((breakEven - market) / breakEven * 100, 1);
-        message = "Market is " + under + "% under your break-even of " + localeUs(breakEven) + " after tax, so selling at it is a loss."
-          + (patient != null && patient > market ? " Typical high today: " + localeUs(patient) + "." : "")
-          + " Hold or cut -- your call.";
+        message = text("market-under", under, localeUs(breakEven), (patient != null && patient > market ? " Typical high today: " + localeUs(patient) + "." : ""));
       }
       var n = new AdviceNote(offer.itemId);
       n.name = offer.name;

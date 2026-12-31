@@ -1,5 +1,6 @@
 package com.evi.live.market;
 
+import static com.evi.live.Texts.text;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -130,7 +131,7 @@ public final class HourlyArchive {
       if (!f.exists()) return null;
       raw = f.openInputStream();
     } catch (IOException e) {
-      log.accept("EVI prices: could not open " + f.getFileName() + " (" + e.getClass().getSimpleName() + "); skipped this time");
+      log.accept(text("prices-could", f.getFileName(), e.getClass().getSimpleName()));
       return null;
     }
     HourBucket b;
@@ -142,11 +143,11 @@ public final class HourlyArchive {
       b = null;
     }
     if (b != null && b.ts == ts) return b;
-    log.accept("EVI prices: " + f.getFileName() + " is damaged; removed so the hour is fetched again");
+    log.accept(text("prices-damaged", f.getFileName()));
     try {
       f.deleteIfExists();
     } catch (IOException e) {
-      log.accept("EVI prices: could not remove " + f.getFileName() + ": " + e.getMessage());
+      log.accept(text("prices-could-not", f.getFileName(), e.getMessage()));
     }
     return null;
   }
@@ -192,7 +193,7 @@ public final class HourlyArchive {
         f.deleteIfExists();
         removed++;
       } catch (IOException e) {
-        log.accept("EVI prices: could not remove " + f.getFileName() + ": " + e.getMessage());
+        log.accept(text("prices-could-not", f.getFileName(), e.getMessage()));
       }
     }
     return removed;

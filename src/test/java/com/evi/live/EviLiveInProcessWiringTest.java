@@ -194,7 +194,7 @@ public final class EviLiveInProcessWiringTest {
     set(p, "suggestionCache", new SuggestionCache());
     set(p, "openItemPriceCache", new OpenItemPriceCache());
     set(p, "answers", new InProcessTransport(answerer, System::currentTimeMillis));
-    SwingUtilities.invokeAndWait(() -> run.panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, level -> { }));
+    SwingUtilities.invokeAndWait(() -> run.panel = new EviLivePanel(() -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }, () -> { }));
     set(p, "panel", run.panel);
     return run;
   }
